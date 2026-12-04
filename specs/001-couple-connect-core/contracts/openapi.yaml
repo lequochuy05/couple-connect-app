@@ -1,0 +1,1159 @@
+openapi: 3.1.0
+info:
+  title: Couple Connect REST API
+  version: 1.0.0
+  description: |
+    Authoritative REST API contract for Couple Connect.
+    All protected endpoints enforce JWT authentication, ownership validation,
+    active 1:1 couple membership, and partner sharing-permission checks.
+    Nighttime activity responses report strictly factual device usage statistics
+    and NEVER infer awake/asleep state.
+servers:
+  - url: https://api.coupleconnect.example.com
+    description: Production
+  - url: http://localhost:8080
+    description: Local Development
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+  - name: Users & Devices
+  - name: Couples
+  - name: Locations & Geofences
+  - name: Screen Time
+  - name: Activity & Sleep
+  - name: Dashboard
+  - name: Notifications
+  - name: Privacy
+
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Register a new user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Registered and authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetailError'
+        '409':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Authenticate user and issue JWT + rotating refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Rotate refresh token and issue new access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Tokens rotated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current refresh token session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '204':
+          description: Logged out
+
+  /api/v1/auth/password-reset/request:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Request a 15-minute single-use password reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '202':
+          description: Generic accepted response (prevents email enumeration)
+
+  /api/v1/auth/password-reset/confirm:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Confirm password reset and revoke all active refresh tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirmRequest'
+      responses:
+        '204':
+          description: Password updated and sessions revoked
+        '400':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/users/me:
+    get:
+      tags: [Users & Devices]
+      summary: Get current user profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+    put:
+      tags: [Users & Devices]
+      summary: Update display name, avatarKey, or IANA timezone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+
+  /api/v1/devices/register:
+    post:
+      tags: [Users & Devices]
+      summary: Register or update Android device installation metadata and FCM token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegisterRequest'
+      responses:
+        '200':
+          description: Registered device
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResponse'
+
+  /api/v1/couples/invitations:
+    post:
+      tags: [Couples]
+      summary: Create a single-use 24h couple invitation code
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetEmail:
+                  type: string
+                  format: email
+      responses:
+        '201':
+          description: Invitation created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationResponse'
+        '409':
+          $ref: '#/components/responses/ProblemDetailError'
+    get:
+      tags: [Couples]
+      summary: List sent and received pending invitations
+      responses:
+        '200':
+          description: Invitation list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InvitationResponse'
+
+  /api/v1/couples/invitations/accept:
+    post:
+      tags: [Couples]
+      summary: Explicitly accept a couple invitation code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inviteCode]
+              properties:
+                inviteCode:
+                  type: string
+                  minLength: 8
+                  maxLength: 16
+      responses:
+        '200':
+          description: Couple established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouplePairResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetailError'
+        '409':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/couples/invitations/{invitationId}/reject:
+    post:
+      tags: [Couples]
+      summary: Reject a pending invitation
+      parameters:
+        - name: invitationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Rejected
+
+  /api/v1/couples/me:
+    get:
+      tags: [Couples]
+      summary: Get active couple connection details and partner summary
+      responses:
+        '200':
+          description: Active couple pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouplePairResponse'
+        '404':
+          $ref: '#/components/responses/ProblemDetailError'
+    delete:
+      tags: [Couples]
+      summary: Disconnect active couple relationship immediately
+      responses:
+        '204':
+          description: Disconnected
+
+  /api/v1/locations:
+    post:
+      tags: [Locations & Geofences]
+      summary: Batch-upload idempotent GPS location samples from authenticated user's device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationBatchRequest'
+      responses:
+        '202':
+          description: Accepted and deduplicated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchSyncAckResponse'
+
+  /api/v1/locations/latest:
+    get:
+      tags: [Locations & Geofences]
+      summary: Get latest locations for self and partner (if sharing enabled) + distanceMeters
+      responses:
+        '200':
+          description: Latest couple locations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LatestLocationsResponse'
+
+  /api/v1/locations/history:
+    get:
+      tags: [Locations & Geofences]
+      summary: Get location history for self or partner by local date (enforces couple + location sharing permission)
+      parameters:
+        - name: target
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [SELF, PARTNER]
+            default: PARTNER
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Ordered location history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationHistoryResponse'
+        '403':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/geofences:
+    get:
+      tags: [Locations & Geofences]
+      summary: List user's geofences
+      responses:
+        '200':
+          description: Geofence list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GeofenceResponse'
+    post:
+      tags: [Locations & Geofences]
+      summary: Create a named circular geofence
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateGeofenceRequest'
+      responses:
+        '201':
+          description: Geofence created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeofenceResponse'
+
+  /api/v1/geofences/{geofenceId}:
+    delete:
+      tags: [Locations & Geofences]
+      summary: Delete a user's geofence
+      parameters:
+        - name: geofenceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Deleted
+
+  /api/v1/geofences/{geofenceId}/events:
+    post:
+      tags: [Locations & Geofences]
+      summary: Report verified OS geofence ENTER/EXIT transition
+      parameters:
+        - name: geofenceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transition, occurredAt]
+              properties:
+                transition:
+                  type: string
+                  enum: [ENTER, EXIT]
+                occurredAt:
+                  type: string
+                  format: date-time
+      responses:
+        '202':
+          description: Recorded and partner notified if permitted
+
+  /api/v1/screen-time/sync:
+    post:
+      tags: [Screen Time]
+      summary: Idempotently sync daily screen time totals and per-app usage records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScreenTimeSyncRequest'
+      responses:
+        '200':
+          description: Synced and activity summaries recomputed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchSyncAckResponse'
+
+  /api/v1/screen-time/daily:
+    get:
+      tags: [Screen Time]
+      summary: Daily screen time summary and partner comparison for a local date
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Daily screen time report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyScreenTimeResponse'
+
+  /api/v1/screen-time/weekly:
+    get:
+      tags: [Screen Time]
+      summary: Weekly (7-day) or Monthly (30-day) screen time aggregation
+      parameters:
+        - name: endDate
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [WEEKLY, MONTHLY]
+            default: WEEKLY
+      responses:
+        '200':
+          description: Period report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodScreenTimeResponse'
+
+  /api/v1/screen-time/applications:
+    get:
+      tags: [Screen Time]
+      summary: Top applications breakdown for self or partner
+      parameters:
+        - name: target
+          in: query
+          schema:
+            type: string
+            enum: [SELF, PARTNER]
+            default: SELF
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Application usage list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AppUsageDto'
+        '403':
+          $ref: '#/components/responses/ProblemDetailError'
+
+  /api/v1/activity/sleep-schedule:
+    get:
+      tags: [Activity & Sleep]
+      summary: Get user's expected sleep schedule
+      responses:
+        '200':
+          description: Sleep schedule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SleepScheduleDto'
+    put:
+      tags: [Activity & Sleep]
+      summary: Create or update expected bedtime and wake schedule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SleepScheduleDto'
+      responses:
+        '200':
+          description: Saved sleep schedule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SleepScheduleDto'
+
+  /api/v1/activity/daily:
+    get:
+      tags: [Activity & Sleep]
+      summary: Factual daily activity summary for self and partner
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Daily activity summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoupleActivityComparisonResponse'
+
+  /api/v1/activity/nighttime:
+    get:
+      tags: [Activity & Sleep]
+      summary: Factual nighttime device usage report (7-day or single date; zero sleep inference)
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 30
+            default: 7
+      responses:
+        '200':
+          description: Nighttime device activity report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NighttimeReportResponse'
+
+  /api/v1/dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Unified Couple Dashboard snapshot
+      responses:
+        '200':
+          description: Unified dashboard payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoupleDashboardResponse'
+
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: Paginated notification inbox
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Notification page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPageResponse'
+
+  /api/v1/notifications/{notificationId}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Marked read
+
+  /api/v1/notifications/preferences:
+    get:
+      tags: [Notifications]
+      summary: Get notification category preferences
+      responses:
+        '200':
+          description: Notification preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferencesDto'
+    put:
+      tags: [Notifications]
+      summary: Update notification category preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferencesDto'
+      responses:
+        '200':
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferencesDto'
+
+  /api/v1/privacy/settings:
+    get:
+      tags: [Privacy]
+      summary: Get current sharing toggles and synced OS permission states
+      responses:
+        '200':
+          description: Privacy & permission settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsDto'
+    put:
+      tags: [Privacy]
+      summary: Update sharing toggles and/or report OS permission changes (notifies partner on change)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePrivacySettingsRequest'
+      responses:
+        '200':
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacySettingsDto'
+
+  /api/v1/privacy/export:
+    get:
+      tags: [Privacy]
+      summary: Export authenticated user's personal data archive as JSON
+      responses:
+        '200':
+          description: Personal JSON export
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/v1/privacy/account:
+    delete:
+      tags: [Privacy]
+      summary: Permanently delete authenticated user's account and all personal records
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword]
+              properties:
+                currentPassword:
+                  type: string
+      responses:
+        '204':
+          description: Account deleted
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    ProblemDetailError:
+      description: RFC 7807 Error response
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+
+  schemas:
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail, errorCode, timestamp]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        errorCode: { type: string }
+        timestamp: { type: string, format: date-time }
+        fieldErrors:
+          type: object
+          additionalProperties: { type: string }
+
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName, timezone]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        displayName: { type: string, minLength: 2, maxLength: 80 }
+        timezone: { type: string, maxLength: 64 }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+        deviceInstallationId: { type: string }
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    LogoutRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    PasswordResetConfirmRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string }
+        newPassword: { type: string, minLength: 8, maxLength: 128 }
+
+    AuthResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresInSeconds, user]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresInSeconds: { type: integer }
+        user:
+          $ref: '#/components/schemas/UserProfileResponse'
+
+    UserProfileResponse:
+      type: object
+      required: [id, email, displayName, timezone]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        displayName: { type: string }
+        avatarKey: { type: string, nullable: true }
+        timezone: { type: string }
+
+    UpdateProfileRequest:
+      type: object
+      required: [displayName, timezone]
+      properties:
+        displayName: { type: string, minLength: 2, maxLength: 80 }
+        avatarKey: { type: string, maxLength: 120, nullable: true }
+        timezone: { type: string, maxLength: 64 }
+
+    DeviceRegisterRequest:
+      type: object
+      required: [installationId, androidSdk]
+      properties:
+        installationId: { type: string, maxLength: 128 }
+        deviceName: { type: string, maxLength: 100 }
+        manufacturer: { type: string, maxLength: 60 }
+        model: { type: string, maxLength: 80 }
+        androidSdk: { type: integer, minimum: 26 }
+        appVersion: { type: string, maxLength: 32 }
+        fcmToken: { type: string, maxLength: 512, nullable: true }
+
+    DeviceResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        installationId: { type: string }
+        lastSyncAt: { type: string, format: date-time, nullable: true }
+
+    InvitationResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        inviteCode: { type: string }
+        inviterDisplayName: { type: string }
+        targetEmail: { type: string, nullable: true }
+        status: { type: string, enum: [PENDING, ACCEPTED, REJECTED, EXPIRED, CANCELLED] }
+        expiresAt: { type: string, format: date-time }
+
+    CouplePairResponse:
+      type: object
+      properties:
+        pairId: { type: string, format: uuid }
+        status: { type: string, enum: [ACTIVE, DISCONNECTED] }
+        pairedAt: { type: string, format: date-time }
+        partner:
+          $ref: '#/components/schemas/UserProfileResponse'
+        selfPermissions:
+          $ref: '#/components/schemas/SharingStatusSummary'
+        partnerPermissions:
+          $ref: '#/components/schemas/SharingStatusSummary'
+
+    SharingStatusSummary:
+      type: object
+      properties:
+        locationSharingEnabled: { type: boolean }
+        screenTimeSharingEnabled: { type: boolean }
+        osLocationStatus: { type: string }
+        osUsageAccessStatus: { type: string }
+
+    LocationSampleInput:
+      type: object
+      required: [clientRecordId, deviceId, latitude, longitude, accuracyMeters, source, recordedAt]
+      properties:
+        clientRecordId: { type: string, format: uuid }
+        deviceId: { type: string, format: uuid }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        accuracyMeters: { type: number, minimum: 0 }
+        altitudeMeters: { type: number, nullable: true }
+        speedMps: { type: number, nullable: true }
+        batteryPercent: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        source: { type: string, enum: [FOREGROUND, BACKGROUND_FGS, WORKMANAGER, GEOFENCE] }
+        recordedAt: { type: string, format: date-time }
+
+    LocationBatchRequest:
+      type: object
+      required: [records]
+      properties:
+        records:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/LocationSampleInput'
+
+    BatchSyncAckResponse:
+      type: object
+      properties:
+        acceptedCount: { type: integer }
+        deduplicatedCount: { type: integer }
+        serverSyncAt: { type: string, format: date-time }
+
+    LocationPointDto:
+      type: object
+      properties:
+        latitude: { type: number }
+        longitude: { type: number }
+        accuracyMeters: { type: number }
+        source: { type: string }
+        recordedAt: { type: string, format: date-time }
+
+    LatestLocationsResponse:
+      type: object
+      properties:
+        selfStatus: { type: string }
+        selfLocation:
+          $ref: '#/components/schemas/LocationPointDto'
+        partnerStatus: { type: string, enum: [AVAILABLE, SHARING_DISABLED, PERMISSION_REVOKED, NO_DATA] }
+        partnerLocation:
+          $ref: '#/components/schemas/LocationPointDto'
+        distanceMeters: { type: number, nullable: true }
+
+    LocationHistoryResponse:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        target: { type: string, enum: [SELF, PARTNER] }
+        points:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationPointDto'
+
+    CreateGeofenceRequest:
+      type: object
+      required: [label, latitude, longitude, radiusMeters]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 60 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        radiusMeters: { type: number, minimum: 50, maximum: 10000 }
+        notifyOnEnter: { type: boolean, default: true }
+        notifyOnExit: { type: boolean, default: true }
+
+    GeofenceResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        radiusMeters: { type: number }
+        notifyOnEnter: { type: boolean }
+        notifyOnExit: { type: boolean }
+        isActive: { type: boolean }
+
+    AppUsageInput:
+      type: object
+      required: [packageName, appLabel, foregroundMs, nighttimeMs]
+      properties:
+        packageName: { type: string, maxLength: 255 }
+        appLabel: { type: string, maxLength: 120 }
+        appCategory: { type: string, maxLength: 40 }
+        foregroundMs: { type: integer, minimum: 0, maximum: 86400000 }
+        nighttimeMs: { type: integer, minimum: 0, maximum: 86400000 }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+
+    DailyScreenTimeSyncItem:
+      type: object
+      required: [deviceId, localDate, timezone, totalForegroundMs, telemetryStatus, collectedAt, apps]
+      properties:
+        deviceId: { type: string, format: uuid }
+        localDate: { type: string, format: date }
+        timezone: { type: string }
+        totalForegroundMs: { type: integer, minimum: 0, maximum: 86400000 }
+        appLaunchCount: { type: integer, minimum: 0 }
+        telemetryStatus: { type: string, enum: [AVAILABLE, NO_RECORDED_USAGE, PERMISSION_REVOKED, OFFLINE_UNKNOWN] }
+        collectedAt: { type: string, format: date-time }
+        lastRecordedActivityAt: { type: string, format: date-time, nullable: true }
+        lastRecordedAppLabel: { type: string, nullable: true }
+        apps:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppUsageInput'
+
+    ScreenTimeSyncRequest:
+      type: object
+      required: [days]
+      properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 14
+          items:
+            $ref: '#/components/schemas/DailyScreenTimeSyncItem'
+
+    AppUsageDto:
+      type: object
+      properties:
+        packageName: { type: string }
+        appLabel: { type: string }
+        appCategory: { type: string }
+        foregroundMs: { type: integer }
+        nighttimeMs: { type: integer }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+
+    UserScreenTimeSummaryDto:
+      type: object
+      properties:
+        telemetryStatus: { type: string }
+        localDate: { type: string, format: date }
+        timezone: { type: string }
+        totalForegroundMs: { type: integer, nullable: true }
+        topApps:
+          type: array
+          items:
+            $ref: '#/components/schemas/AppUsageDto'
+        lastSyncAt: { type: string, format: date-time, nullable: true }
+
+    DailyScreenTimeResponse:
+      type: object
+      properties:
+        self:
+          $ref: '#/components/schemas/UserScreenTimeSummaryDto'
+        partner:
+          $ref: '#/components/schemas/UserScreenTimeSummaryDto'
+
+    PeriodScreenTimeResponse:
+      type: object
+      properties:
+        range: { type: string, enum: [WEEKLY, MONTHLY] }
+        selfDailySeries:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserScreenTimeSummaryDto'
+        partnerDailySeries:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserScreenTimeSummaryDto'
+
+    SleepScheduleDto:
+      type: object
+      required: [expectedBedtime, expectedWakeTime, timezone]
+      properties:
+        expectedBedtime: { type: string, example: "23:00" }
+        expectedWakeTime: { type: string, example: "07:00" }
+        timezone: { type: string, example: "Asia/Ho_Chi_Minh" }
+        bedtimeReminderEnabled: { type: boolean }
+        reminderMinutesBefore: { type: integer, minimum: 5, maximum: 120 }
+
+    FactualNighttimeSummaryDto:
+      type: object
+      description: Strictly factual device usage report; never infers awake or asleep status.
+      properties:
+        localDate: { type: string, format: date }
+        timezone: { type: string }
+        expectedBedtime: { type: string, nullable: true }
+        expectedWakeTime: { type: string, nullable: true }
+        postBedtimeUsageMs: { type: integer, nullable: true }
+        lastRecordedActivityAt: { type: string, format: date-time, nullable: true }
+        lastRecordedAppLabel: { type: string, nullable: true }
+        telemetryStatus: { type: string, enum: [AVAILABLE, NO_RECORDED_USAGE, PERMISSION_REVOKED, SHARING_DISABLED, OFFLINE_UNKNOWN] }
+
+    CoupleActivityComparisonResponse:
+      type: object
+      properties:
+        self:
+          $ref: '#/components/schemas/FactualNighttimeSummaryDto'
+        partner:
+          $ref: '#/components/schemas/FactualNighttimeSummaryDto'
+
+    NighttimeReportResponse:
+      type: object
+      properties:
+        selfDays:
+          type: array
+          items:
+            $ref: '#/components/schemas/FactualNighttimeSummaryDto'
+        partnerDays:
+          type: array
+          items:
+            $ref: '#/components/schemas/FactualNighttimeSummaryDto'
+
+    CoupleDashboardResponse:
+      type: object
+      properties:
+        paired: { type: boolean }
+        locations:
+          $ref: '#/components/schemas/LatestLocationsResponse'
+        screenTimeToday:
+          $ref: '#/components/schemas/DailyScreenTimeResponse'
+        nighttimeLatest:
+          $ref: '#/components/schemas/CoupleActivityComparisonResponse'
+        selfLastSyncAt: { type: string, format: date-time, nullable: true }
+        partnerLastSyncAt: { type: string, format: date-time, nullable: true }
+        recentActivities:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationDto'
+
+    NotificationDto:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string }
+        title: { type: string }
+        body: { type: string }
+        isRead: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    NotificationPageResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationDto'
+        totalElements: { type: integer }
+        unreadCount: { type: integer }
+
+    NotificationPreferencesDto:
+      type: object
+      properties:
+        coupleEvents: { type: boolean }
+        locationUpdates: { type: boolean }
+        geofenceAlerts: { type: boolean }
+        permissionChanges: { type: boolean }
+        dailyReports: { type: boolean }
+        bedtimeReminders: { type: boolean }
+        syncErrors: { type: boolean }
+
+    PrivacySettingsDto:
+      type: object
+      properties:
+        deviceId: { type: string, format: uuid }
+        locationSharingEnabled: { type: boolean }
+        screenTimeSharingEnabled: { type: boolean }
+        hideAppNamesInNighttime: { type: boolean }
+        geofenceAlertsEnabled: { type: boolean }
+        osLocationForeground: { type: string }
+        osLocationBackground: { type: string }
+        osUsageAccess: { type: string }
+        osNotifications: { type: string }
+        batteryOptimizationExempt: { type: boolean }
+        lastConsentChangedAt: { type: string, format: date-time, nullable: true }
+
+    UpdatePrivacySettingsRequest:
+      type: object
+      required: [deviceId]
+      properties:
+        deviceId: { type: string, format: uuid }
+        locationSharingEnabled: { type: boolean }
+        screenTimeSharingEnabled: { type: boolean }
+        hideAppNamesInNighttime: { type: boolean }
+        geofenceAlertsEnabled: { type: boolean }
+        osLocationForeground: { type: string, enum: [GRANTED, DENIED, REVOKED, UNAVAILABLE, UNKNOWN] }
+        osLocationBackground: { type: string, enum: [GRANTED, DENIED, REVOKED, UNAVAILABLE, UNKNOWN] }
+        osUsageAccess: { type: string, enum: [GRANTED, DENIED, REVOKED, UNAVAILABLE, UNKNOWN] }
+        osNotifications: { type: string, enum: [GRANTED, DENIED, REVOKED, UNAVAILABLE, UNKNOWN] }
+        batteryOptimizationExempt: { type: boolean }

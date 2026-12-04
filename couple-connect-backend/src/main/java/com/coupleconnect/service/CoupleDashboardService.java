@@ -1,0 +1,87 @@
+package com.coupleconnect.service;
+
+import com.coupleconnect.common.TimezoneUtil;
+import com.coupleconnect.dto.response.CoupleActivityComparisonResponse;
+import com.coupleconnect.dto.response.CoupleDashboardResponse;
+import com.coupleconnect.dto.response.DailyScreenTimeResponse;
+import com.coupleconnect.dto.response.LatestLocationsResponse;
+import com.coupleconnect.dto.response.NotificationResponse;
+import com.coupleconnect.entity.DeviceEntity;
+import com.coupleconnect.entity.UserEntity;
+import com.coupleconnect.repository.DeviceRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+@Service
+public class CoupleDashboardService {
+
+    private final CoupleAuthorizationService authorizationService;
+    private final UserService userService;
+    private final LocationService locationService;
+    private final ScreenTimeService screenTimeService;
+    private final ActivityService activityService;
+    private final NotificationService notificationService;
+    private final DeviceRepository deviceRepository;
+    private final Clock clock;
+
+    public CoupleDashboardService(
+            CoupleAuthorizationService authorizationService,
+            UserService userService,
+            LocationService locationService,
+            ScreenTimeService screenTimeService,
+            ActivityService activityService,
+            NotificationService notificationService,
+            DeviceRepository deviceRepository,
+            Clock clock
+    ) {
+        this.authorizationService = authorizationService;
+        this.userService = userService;
+        this.locationService = locationService;
+        this.screenTimeService = screenTimeService;
+        this.activityService = activityService;
+        this.notificationService = notificationService;
+        this.deviceRepository = deviceRepository;
+        this.clock = clock;
+    }
+
+    public CoupleDashboardResponse getDashboard(UUID userId) {
+        UserEntity self = userService.requireActiveUser(userId);
+        LocalDate todayLocal = LocalDate.now(clock.withZone(TimezoneUtil.safeZone(self.getTimezone())));
+
+        var pairOpt = authorizationService.findActivePair(userId);
+        boolean paired = pairOpt.isPresent();
+
+        LatestLocationsResponse locations = locationService.getLatestLocations(userId);
+        DailyScreenTimeResponse screenTime = screenTimeService.getDailyScreenTime(userId, todayLocal);
+        CoupleActivityComparisonResponse nighttime = activityService.getDailyActivity(userId, todayLocal);
+
+        Instant selfLastSync = latestDeviceSync(userId);
+        Instant partnerLastSync = pairOpt
+                .map(pair -> latestDeviceSync(pair.partnerOf(userId)))
+                .orElse(null);
+
+        List<NotificationResponse> recent = notificationService.listNotifications(userId, 0, 5).items();
+
+        return new CoupleDashboardResponse(
+                paired,
+                locations,
+                screenTime,
+                nighttime,
+                selfLastSync,
+                partnerLastSync,
+                recent
+        );
+    }
+
+    private Instant latestDeviceSync(UUID userId) {
+        return deviceRepository.findByUserIdAndActiveTrueOrderByLastSyncAtDesc(userId)
+                .stream()
+                .findFirst()
+                .map(DeviceEntity::getLastSyncAt)
+                .orElse(null);
+    }
+}

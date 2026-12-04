@@ -1,0 +1,45 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: couple-connect-backend
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/couple_connect}
+      auto-index-creation: true
+      uuid-representation: standard
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET}
+      access-token-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:900}
+      refresh-token-ttl-days: ${JWT_REFRESH_TTL_DAYS:30}
+  fcm:
+    enabled: ${FCM_ENABLED:false}
+    credentials-json: ${FIREBASE_CREDENTIALS_JSON:}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:couple-connect-backend/.env[.properties]

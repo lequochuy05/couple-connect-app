@@ -1,0 +1,13 @@
+spring:
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://localhost:27017/couple_connect}
+
+app:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:dev-only-change-me-minimum-64-bytes-secret-key-for-local-hs256-signing-001}
+
+logging:
+  level:
+    com.coupleconnect: DEBUG

@@ -1,0 +1,8 @@
+app:
+  security:
+    jwt:
+      secret: test-only-secret-key-at-least-64-characters-long-for-hs256-junit-suite-001
+      access-token-ttl-seconds: 900
+      refresh-token-ttl-days: 30
+  fcm:
+    enabled: false

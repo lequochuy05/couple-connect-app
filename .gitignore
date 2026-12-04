@@ -1,0 +1,43 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/
+
+# Environment & Secrets (never commit credentials)
+.env
+.env.*
+!.env.example
+google-services.json
+firebase-service-account*.json
+*.keystore
+*.jks
+*.p8
+*.p12
+
+# Node / Expo / React Native
+node_modules/
+.expo/
+.expo-shared/
+dist/
+build/
+coverage/
+couple-connect-mobile/android/
+couple-connect-mobile/ios/
+*.tsbuildinfo
+
+# Java / Maven / Gradle / Kotlin
+target/
+.gradle/
+*.class
+*.jar
+*.iml
+couple-connect-mobile/modules/**/build/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
