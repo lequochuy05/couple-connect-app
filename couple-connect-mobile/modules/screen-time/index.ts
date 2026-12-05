@@ -240,7 +240,7 @@ export function subscribeFcmPartnerNotifications(
 
 export async function getInstalledAppVersion(): Promise<NativeInstalledAppVersion> {
   if (!nativeModule || typeof nativeModule.getInstalledAppVersion !== 'function') {
-    return { versionName: '0.3.0', versionCode: 3 };
+    return { versionName: '0.3.1', versionCode: 4 };
   }
   return nativeModule.getInstalledAppVersion();
 }

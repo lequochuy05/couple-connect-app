@@ -1,6 +1,7 @@
 import {
   buildTileGrid,
   calculateDistanceMeters,
+  calculateFilteredPathDistanceMeters,
   classifyMotionState,
   formatDistanceLabel,
   getCartoTileUrl,
@@ -57,7 +58,29 @@ describe('geo utilities', () => {
     expect(classifyMotionState(10)).toEqual({
       state: 'MOVING',
       speedKmh: 36,
-      label: 'Đang di chuyển · 36 km/h',
+      label: 'Đang di chuyển · ${36} km/h'.replace('${36}', '36'),
     });
+  });
+
+  it('filters indoor low-accuracy GPS bounce and stationary jitter from path distance', () => {
+    const indoorSamples = [
+      { latitude: 14.58494, longitude: 109.06675, accuracyMeters: 20, recordedAt: '2026-12-05T03:27:00Z' },
+      { latitude: 14.58387, longitude: 109.06631, accuracyMeters: 300, recordedAt: '2026-12-05T03:27:20Z' },
+      { latitude: 14.58495, longitude: 109.06675, accuracyMeters: 217, recordedAt: '2026-12-05T03:27:40Z' },
+      { latitude: 14.58498, longitude: 109.06679, accuracyMeters: 18, recordedAt: '2026-12-05T03:28:00Z' },
+    ];
+    expect(calculateFilteredPathDistanceMeters(indoorSamples)).toBe(0);
+  });
+
+  it('sums genuine outdoor movement while skipping impossible teleport spikes', () => {
+    const walkSamples = [
+      { latitude: 10.7769, longitude: 106.7009, accuracyMeters: 15, recordedAt: '2026-12-05T03:00:00Z' },
+      { latitude: 10.7785, longitude: 106.7009, accuracyMeters: 15, recordedAt: '2026-12-05T03:01:00Z' },
+      { latitude: 10.95, longitude: 106.95, accuracyMeters: 25, recordedAt: '2026-12-05T03:01:10Z' }, // impossible spike
+      { latitude: 10.7801, longitude: 106.7009, accuracyMeters: 15, recordedAt: '2026-12-05T03:02:00Z' },
+    ];
+    const dist = calculateFilteredPathDistanceMeters(walkSamples);
+    expect(dist).toBeGreaterThan(330);
+    expect(dist).toBeLessThan(390);
   });
 });

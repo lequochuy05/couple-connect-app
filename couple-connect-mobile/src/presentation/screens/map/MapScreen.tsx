@@ -35,7 +35,7 @@ import {
 } from '@/domain/value-objects/NighttimeStats';
 import { formatPartnerBatteryLabel } from '@/domain/value-objects/CoupleAnniversary';
 import {
-  calculateDistanceMeters,
+  calculateFilteredPathDistanceMeters,
   classifyMotionState,
   formatDistanceLabel,
 } from '@/shared/utils/geo';
@@ -329,19 +329,7 @@ export function MapScreen() {
             <Text className="text-xs text-muted">{toUserMessage(historyQuery.error)}</Text>
           ) : (() => {
             const points = historyQuery.data?.points ?? [];
-            let totalMeters = 0;
-            for (let i = 1; i < points.length; i += 1) {
-              const prev = points[i - 1];
-              const curr = points[i];
-              if (prev && curr) {
-                totalMeters += calculateDistanceMeters(
-                  prev.latitude,
-                  prev.longitude,
-                  curr.latitude,
-                  curr.longitude,
-                );
-              }
-            }
+            const totalMeters = calculateFilteredPathDistanceMeters(points);
             const recentCheckpoints = [...points].reverse().slice(0, 4);
 
             return (

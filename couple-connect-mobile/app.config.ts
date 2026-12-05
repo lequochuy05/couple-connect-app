@@ -8,7 +8,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Couple Connect',
   slug: 'couple-connect',
-  version: '0.3.0',
+  version: '0.3.1',
   scheme: 'coupleconnect',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
@@ -20,7 +20,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'com.coupleconnect.app',
-    versionCode: 3,
+    versionCode: 4,
     ...(fs.existsSync(rootGoogleServicesPath) ? { googleServicesFile: './google-services.json' } : {}),
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',

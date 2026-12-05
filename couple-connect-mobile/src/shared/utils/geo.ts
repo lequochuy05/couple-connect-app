@@ -136,3 +136,71 @@ export function classifyMotionState(speedMps?: number | null): {
     label: `Đang di chuyển · ${speedKmh} km/h`,
   };
 }
+
+export interface PathDistanceSample {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  recordedAt: string;
+}
+
+const MAX_RELIABLE_ACCURACY_METERS = 80;
+const MIN_MOVEMENT_STEP_METERS = 25;
+const MAX_IMPLAUSIBLE_SPEED_MPS = 55; // ~198 km/h spike guard
+
+/**
+ * Sums genuine movement distance across a chronological sequence of GPS points
+ * while filtering out low-accuracy indoor Wi-Fi/cell jumps and stationary jitter.
+ */
+export function calculateFilteredPathDistanceMeters(
+  points: readonly PathDistanceSample[],
+): number {
+  const reliable = points.filter(
+    (p) =>
+      Number.isFinite(p.latitude) &&
+      Number.isFinite(p.longitude) &&
+      Number.isFinite(p.accuracyMeters) &&
+      p.accuracyMeters >= 0 &&
+      p.accuracyMeters <= MAX_RELIABLE_ACCURACY_METERS,
+  );
+
+  if (reliable.length < 2) {
+    return 0;
+  }
+
+  let totalMeters = 0;
+  let anchor = reliable[0]!;
+  let anchorTimeMs = Date.parse(anchor.recordedAt);
+
+  for (let i = 1; i < reliable.length; i += 1) {
+    const curr = reliable[i]!;
+    const stepMeters = calculateDistanceMeters(
+      anchor.latitude,
+      anchor.longitude,
+      curr.latitude,
+      curr.longitude,
+    );
+
+    const driftFloor = Math.max(
+      MIN_MOVEMENT_STEP_METERS,
+      Math.min(60, (anchor.accuracyMeters + curr.accuracyMeters) * 0.6),
+    );
+    if (stepMeters < driftFloor) {
+      continue;
+    }
+
+    const currTimeMs = Date.parse(curr.recordedAt);
+    if (Number.isFinite(anchorTimeMs) && Number.isFinite(currTimeMs) && currTimeMs > anchorTimeMs) {
+      const dtSeconds = (currTimeMs - anchorTimeMs) / 1000;
+      if (dtSeconds < 120 && stepMeters / dtSeconds > MAX_IMPLAUSIBLE_SPEED_MPS) {
+        continue;
+      }
+    }
+
+    totalMeters += stepMeters;
+    anchor = curr;
+    anchorTimeMs = currTimeMs;
+  }
+
+  return totalMeters;
+}
