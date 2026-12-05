@@ -1,5 +1,7 @@
 package com.coupleconnect.websocket;
 
+import com.coupleconnect.dto.response.CaroGameResponse;
+import com.coupleconnect.dto.response.DecisionWheelResponse;
 import com.coupleconnect.dto.response.LocationPointResponse;
 import com.coupleconnect.dto.response.NotificationResponse;
 import com.coupleconnect.dto.response.PartnerBatteryStatusResponse;
@@ -67,6 +69,14 @@ public class RealtimeLocationSocketHandler extends TextWebSocketHandler {
 
     public void pushPartnerBattery(UUID recipientUserId, PartnerBatteryStatusResponse battery) {
         pushEvent(recipientUserId, "PARTNER_BATTERY_UPDATE", "battery", battery);
+    }
+
+    public void pushCaroGameUpdate(UUID recipientUserId, CaroGameResponse game) {
+        pushEvent(recipientUserId, "CARO_GAME_UPDATE", "game", game);
+    }
+
+    public void pushDecisionWheelUpdate(UUID recipientUserId, DecisionWheelResponse wheel) {
+        pushEvent(recipientUserId, "DECISION_WHEEL_UPDATE", "wheel", wheel);
     }
 
     private void pushEvent(UUID recipientUserId, String eventType, String payloadKey, Object payloadValue) {

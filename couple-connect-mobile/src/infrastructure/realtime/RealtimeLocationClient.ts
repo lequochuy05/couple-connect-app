@@ -1,4 +1,6 @@
 import {
+  CaroGameState,
+  DecisionWheelState,
   LocationPoint,
   LocationSource,
   NotificationItem,
@@ -29,13 +31,18 @@ interface PartnerLocationEvent {
     batteryCharging?: boolean | null;
     updatedAt?: string | null;
   };
+  game?: CaroGameState;
+  wheel?: DecisionWheelState;
 }
 
 export interface RealtimeLocationCallbacks {
   onPartnerLocation: (point: LocationPoint) => void;
   onPartnerNotification?: (notification: NotificationItem) => void;
   onPartnerBattery?: (battery: PartnerBatteryStatus) => void;
+  onCaroUpdate?: (game: CaroGameState) => void;
+  onWheelUpdate?: (wheel: DecisionWheelState) => void;
   onConnectionChange?: (connected: boolean) => void;
+  onAuthRefreshNeeded?: () => Promise<string | null>;
 }
 
 export function buildRealtimeWsUrl(wsBaseUrl: string, accessToken: string): string {
@@ -118,13 +125,49 @@ export function parsePartnerBatteryMessage(raw: string): PartnerBatteryStatus | 
   }
 }
 
+export function parseCaroGameMessage(raw: string): CaroGameState | null {
+  if (!raw || raw === 'PONG') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as PartnerLocationEvent;
+    if (parsed.type !== 'CARO_GAME_UPDATE' || !parsed.game || !Array.isArray(parsed.game.cells)) {
+      return null;
+    }
+    return parsed.game;
+  } catch {
+    return null;
+  }
+}
+
+export function parseDecisionWheelMessage(raw: string): DecisionWheelState | null {
+  if (!raw || raw === 'PONG') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as PartnerLocationEvent;
+    if (parsed.type !== 'DECISION_WHEEL_UPDATE' || !parsed.wheel || !Array.isArray(parsed.wheel.options)) {
+      return null;
+    }
+    return parsed.wheel;
+  } catch {
+    return null;
+  }
+}
+
 export class RealtimeLocationClient {
-  connect(accessToken: string, callbacks: RealtimeLocationCallbacks): () => void {
+  connect(
+    tokenOrProvider: string | (() => Promise<string | null>),
+    callbacks: RealtimeLocationCallbacks,
+  ): () => void {
     let closedByCaller = false;
     let socket: WebSocket | null = null;
     let pingTimer: ReturnType<typeof setInterval> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let retryDelayMs = 2_000;
+    let openedThisAttempt = false;
+    let authRefreshInFlight = false;
+    let overrideToken: string | null = null;
 
     const clearTimers = () => {
       if (pingTimer !== null) {
@@ -137,12 +180,13 @@ export class RealtimeLocationClient {
       }
     };
 
-    const openSocket = () => {
+    const connectWithToken = (token: string) => {
       if (closedByCaller || typeof WebSocket === 'undefined') {
         return;
       }
 
-      const url = buildRealtimeWsUrl(getAppEnvironment().wsBaseUrl, accessToken);
+      openedThisAttempt = false;
+      const url = buildRealtimeWsUrl(getAppEnvironment().wsBaseUrl, token);
       try {
         socket = new WebSocket(url);
       } catch {
@@ -151,6 +195,7 @@ export class RealtimeLocationClient {
       }
 
       socket.onopen = () => {
+        openedThisAttempt = true;
         retryDelayMs = 2_000;
         callbacks.onConnectionChange?.(true);
         if (pingTimer !== null) {
@@ -180,6 +225,16 @@ export class RealtimeLocationClient {
         const battery = parsePartnerBatteryMessage(event.data);
         if (battery) {
           callbacks.onPartnerBattery?.(battery);
+          return;
+        }
+        const caro = parseCaroGameMessage(event.data);
+        if (caro) {
+          callbacks.onCaroUpdate?.(caro);
+          return;
+        }
+        const wheel = parseDecisionWheelMessage(event.data);
+        if (wheel) {
+          callbacks.onWheelUpdate?.(wheel);
         }
       };
 
@@ -194,10 +249,61 @@ export class RealtimeLocationClient {
           pingTimer = null;
         }
         socket = null;
-        if (!closedByCaller) {
-          scheduleReconnect();
+        if (closedByCaller) {
+          return;
         }
+        if (!openedThisAttempt && callbacks.onAuthRefreshNeeded && !authRefreshInFlight) {
+          authRefreshInFlight = true;
+          callbacks
+            .onAuthRefreshNeeded()
+            .then((fresh) => {
+              if (fresh) {
+                overrideToken = fresh;
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              authRefreshInFlight = false;
+              if (!closedByCaller) {
+                scheduleReconnect();
+              }
+            });
+          return;
+        }
+        scheduleReconnect();
       };
+    };
+
+    const openSocket = () => {
+      if (closedByCaller || typeof WebSocket === 'undefined') {
+        return;
+      }
+      if (overrideToken !== null) {
+        const next = overrideToken;
+        overrideToken = null;
+        connectWithToken(next);
+        return;
+      }
+      if (typeof tokenOrProvider === 'string') {
+        connectWithToken(tokenOrProvider);
+        return;
+      }
+      tokenOrProvider()
+        .then((resolved) => {
+          if (closedByCaller) {
+            return;
+          }
+          if (!resolved) {
+            scheduleReconnect();
+            return;
+          }
+          connectWithToken(resolved);
+        })
+        .catch(() => {
+          if (!closedByCaller) {
+            scheduleReconnect();
+          }
+        });
     };
 
     const scheduleReconnect = () => {

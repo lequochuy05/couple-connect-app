@@ -51,12 +51,19 @@ export function describeNighttimeFactual(summary: FactualNighttimeSummary): stri
   if (summary.telemetryStatus !== 'AVAILABLE') {
     return TELEMETRY_STATUS_LABELS[summary.telemetryStatus];
   }
-  const usage = formatDurationVi(summary.postBedtimeUsageMs ?? 0);
-  const lastAt = formatTimeLocal(summary.lastRecordedActivityAt, summary.timezone);
+  const usageMs = summary.postBedtimeUsageMs ?? 0;
+  if (usageMs <= 0) {
+    return 'Không ghi nhận sử dụng thiết bị trong khung giờ đi ngủ dự kiến.';
+  }
+  const usage = formatDurationVi(usageMs);
   const appPart = summary.lastRecordedAppLabel
     ? ` (${formatAppDisplayName(summary.lastRecordedAppLabel)})`
     : '';
-  return `Ghi nhận ${usage} sử dụng sau giờ đi ngủ dự kiến, lần cuối lúc ${lastAt}${appPart}.`;
+  if (summary.lastRecordedActivityAt) {
+    const lastAt = formatTimeLocal(summary.lastRecordedActivityAt, summary.timezone);
+    return `Ghi nhận ${usage} sử dụng trong khung giờ ngủ dự kiến, mốc cuối trong đêm lúc ${lastAt}${appPart}.`;
+  }
+  return `Ghi nhận ${usage} sử dụng trong khung giờ ngủ dự kiến.`;
 }
 
 export function todayLocalDateIso(): string {

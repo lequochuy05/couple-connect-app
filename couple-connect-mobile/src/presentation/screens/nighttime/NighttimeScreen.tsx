@@ -231,7 +231,9 @@ export function NighttimeScreen() {
                   {partnerToday.expectedWakeTime ?? '--:--'}
                 </Text>
                 <Text className="text-xs text-white/75">
-                  Ghi nhận cuối: {formatTimeLocal(partnerToday.lastRecordedActivityAt, partnerToday.timezone)}
+                  {partnerToday.lastRecordedActivityAt && (partnerToday.postBedtimeUsageMs ?? 0) > 0
+                    ? `Hoạt động cuối trong đêm: ${formatTimeLocal(partnerToday.lastRecordedActivityAt, partnerToday.timezone)}`
+                    : 'Không dùng ban đêm'}
                 </Text>
               </View>
             </View>
@@ -327,8 +329,9 @@ export function NighttimeScreen() {
                           <Text className="text-sm font-semibold text-foreground">{title}</Text>
                           {available ? (
                             <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
-                              Hoạt động cuối {lastTime}
-                              {appName ? ` · ${appName}` : ''}
+                              {day.lastRecordedActivityAt && ms > 0
+                                ? `Hoạt động cuối trong đêm ${lastTime}${appName ? ` · ${appName}` : ''}`
+                                : 'Không dùng ban đêm'}
                             </Text>
                           ) : null}
                         </View>

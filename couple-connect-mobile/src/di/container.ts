@@ -8,12 +8,14 @@ import { NotificationPermissionAdapter } from '@/infrastructure/notifications/No
 import { RealtimeLocationClient } from '@/infrastructure/realtime/RealtimeLocationClient';
 import { ScreenTimeNativeAdapter } from '@/infrastructure/screen-time/ScreenTimeNativeAdapter';
 import { ApkUpdateNativeAdapter } from '@/infrastructure/updates/ApkUpdateNativeAdapter';
+import { GameSoundAdapter } from '@/infrastructure/audio/GameSoundAdapter';
 import {
   ActivityRepositoryImpl,
   AppUpdateRepositoryImpl,
   AuthRepositoryImpl,
   CoupleRepositoryImpl,
   DashboardRepositoryImpl,
+  GameRepositoryImpl,
   LocationRepositoryImpl,
   NotificationRepositoryImpl,
   PrivacyRepositoryImpl,
@@ -25,6 +27,7 @@ import {
   AuthUseCases,
   CoupleUseCases,
   DashboardUseCases,
+  GameUseCases,
   LocationUseCases,
   NotificationUseCases,
   PrivacyUseCases,
@@ -36,6 +39,7 @@ export interface AppContainer {
   httpClient: HttpClient;
   sqliteClient: SqliteClient;
   locationTracker: AdaptiveLocationTracker;
+  gameSound: GameSoundAdapter;
   authUseCases: AuthUseCases;
   coupleUseCases: CoupleUseCases;
   privacyUseCases: PrivacyUseCases;
@@ -45,6 +49,7 @@ export interface AppContainer {
   dashboardUseCases: DashboardUseCases;
   notificationUseCases: NotificationUseCases;
   appUpdateUseCases: AppUpdateUseCases;
+  gameUseCases: GameUseCases;
 }
 
 let singletonContainer: AppContainer | null = null;
@@ -61,6 +66,7 @@ export function getAppContainer(): AppContainer {
     const notificationPerm = new NotificationPermissionAdapter();
     const realtimeClient = new RealtimeLocationClient();
     const apkUpdateNative = new ApkUpdateNativeAdapter();
+    const gameSound = new GameSoundAdapter();
 
     const authRepo = new AuthRepositoryImpl(
       apiClient,
@@ -104,6 +110,7 @@ export function getAppContainer(): AppContainer {
         lastBgScreenTimeSyncMs = Date.now();
       },
       deviceInfo,
+      () => httpClient.refreshAccessToken(),
     );
     const dashboardRepo = new DashboardRepositoryImpl(apiClient);
     const notificationRepo = new NotificationRepositoryImpl(
@@ -113,12 +120,14 @@ export function getAppContainer(): AppContainer {
       deviceInfo,
     );
     const appUpdateRepo = new AppUpdateRepositoryImpl(apiClient, apkUpdateNative);
+    const gameRepo = new GameRepositoryImpl(apiClient);
 
     singletonContainer = {
       tokenStorage,
       httpClient,
       sqliteClient,
       locationTracker,
+      gameSound,
       authUseCases: new AuthUseCases(authRepo),
       coupleUseCases: new CoupleUseCases(coupleRepo),
       privacyUseCases: new PrivacyUseCases(privacyRepo),
@@ -128,6 +137,7 @@ export function getAppContainer(): AppContainer {
       dashboardUseCases: new DashboardUseCases(dashboardRepo),
       notificationUseCases: new NotificationUseCases(notificationRepo),
       appUpdateUseCases: new AppUpdateUseCases(appUpdateRepo),
+      gameUseCases: new GameUseCases(gameRepo),
     };
   }
   return singletonContainer;

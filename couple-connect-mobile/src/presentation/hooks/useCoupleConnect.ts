@@ -3,8 +3,10 @@ import { Alert, AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAppContainer } from '@/di/container';
 import {
+  CaroGameState,
   CoupleDashboard,
   CreateGeofenceInput,
+  DecisionWheelState,
   LatestLocations,
   LocationPoint,
   NotificationPreferences,
@@ -12,6 +14,7 @@ import {
   UpdatePrivacyInput,
 } from '@/domain/entities/models';
 import { todayLocalDateIso } from '@/domain/value-objects/NighttimeStats';
+import { GameSoundEffect } from '@/domain/value-objects/CoupleGames';
 import { resolveLovePingSoundKey } from '@/domain/value-objects/LovePingPresets';
 import { calculateDistanceMeters } from '@/shared/utils/geo';
 import { clampFontScalePercent, useDisplayStore } from '@/presentation/stores/useDisplayStore';
@@ -37,6 +40,8 @@ export const queryKeys = {
   sleepSchedule: ['activity', 'sleepSchedule'] as const,
   notifications: ['notifications'] as const,
   notificationPreferences: ['notifications', 'preferences'] as const,
+  caroGame: ['games', 'caro'] as const,
+  decisionWheel: ['games', 'wheel'] as const,
 };
 
 export function useAuthBootstrap() {
@@ -550,12 +555,20 @@ export function useRealtimeBridge() {
                       ...prev,
                       partnerBattery: battery,
                       locations: {
-                        ...prev.locations,
-                        partnerBattery: battery,
-                      },
-                    }
-                  : prev,
+                      ...prev.locations,
+                      partnerBattery: battery,
+                    },
+                  }
+                : prev,
             );
+          },
+          (game) => {
+            if (cancelled) return;
+            queryClient.setQueryData<CaroGameState>(queryKeys.caroGame, game);
+          },
+          (wheel) => {
+            if (cancelled) return;
+            queryClient.setQueryData<DecisionWheelState>(queryKeys.decisionWheel, wheel);
           },
         );
         if (cancelled) {
@@ -1151,4 +1164,74 @@ export function useAppUpdateActions() {
   }, [clearPoll, lastCheck?.latest.apkUrl, resetDownloadState, setDownloadProgress, setStatusMessage, triggerInstallReadyApk]);
 
   return { startApkUpdate, triggerInstallReadyApk };
+}
+
+export function useCaroGameQuery() {
+  const { isAuthenticated } = useSessionStore();
+  return useQuery({
+    queryKey: queryKeys.caroGame,
+    queryFn: () => getAppContainer().gameUseCases.getCaroGame(),
+    enabled: isAuthenticated,
+    refetchInterval: 4_000,
+  });
+}
+
+export function useCaroMutations() {
+  const container = getAppContainer();
+  const queryClient = useQueryClient();
+
+  const makeMove = useMutation({
+    mutationFn: ({ row, col }: { row: number; col: number }) =>
+      container.gameUseCases.makeCaroMove(row, col),
+    onSuccess: (game) => {
+      queryClient.setQueryData<CaroGameState>(queryKeys.caroGame, game);
+    },
+  });
+
+  const resetGame = useMutation({
+    mutationFn: () => container.gameUseCases.resetCaroGame(),
+    onSuccess: (game) => {
+      queryClient.setQueryData<CaroGameState>(queryKeys.caroGame, game);
+    },
+  });
+
+  return { makeMove, resetGame };
+}
+
+export function useDecisionWheelQuery() {
+  const { isAuthenticated } = useSessionStore();
+  return useQuery({
+    queryKey: queryKeys.decisionWheel,
+    queryFn: () => getAppContainer().gameUseCases.getDecisionWheel(),
+    enabled: isAuthenticated,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useDecisionWheelMutations() {
+  const container = getAppContainer();
+  const queryClient = useQueryClient();
+
+  const updateWheel = useMutation({
+    mutationFn: (input: { title?: string; options: string[] }) =>
+      container.gameUseCases.updateDecisionWheel(input),
+    onSuccess: (wheel) => {
+      queryClient.setQueryData<DecisionWheelState>(queryKeys.decisionWheel, wheel);
+    },
+  });
+
+  const spinWheel = useMutation({
+    mutationFn: () => container.gameUseCases.spinDecisionWheel(),
+    onSuccess: (wheel) => {
+      queryClient.setQueryData<DecisionWheelState>(queryKeys.decisionWheel, wheel);
+    },
+  });
+
+  return { updateWheel, spinWheel };
+}
+
+export function useGameSound() {
+  return useCallback((effect: GameSoundEffect) => {
+    getAppContainer().gameSound.play(effect);
+  }, []);
 }

@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import {
   Bell,
   CalendarHeart,
+  Gamepad2,
   Heart,
   MapPin,
   MoonStar,
@@ -224,6 +225,31 @@ export function DashboardScreen() {
                     {lovePingStatus}
                   </Text>
                 ) : null}
+              </Card>
+            ) : null}
+
+            {/* Couple Mini-Games Card */}
+            {data.paired ? (
+              <Card>
+                <SectionHeader
+                  title="Trò chơi cặp đôi 🎮"
+                  subtitle="Chơi Cờ Caro 15×15 và quay vòng quyết định realtime"
+                  rightAction={<Gamepad2 size={18} color={BLUSH_COLORS.primary} />}
+                />
+                <View className="flex-row gap-3">
+                  <View className="flex-1">
+                    <PrimaryButton
+                      label="Cờ Caro 15×15"
+                      onPress={() => router.push({ pathname: '/games', params: { tab: 'caro' } })}
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <SecondaryButton
+                      label="Vòng quay 🎡"
+                      onPress={() => router.push({ pathname: '/games', params: { tab: 'wheel' } })}
+                    />
+                  </View>
+                </View>
               </Card>
             ) : null}
 

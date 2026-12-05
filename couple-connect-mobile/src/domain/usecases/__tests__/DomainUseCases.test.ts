@@ -109,6 +109,15 @@ describe('Domain Value Objects & UseCases', () => {
     expect(text.toLowerCase()).not.toContain('đang thức');
     expect(text.toLowerCase()).not.toContain('đang ngủ say');
 
+    expect(
+      describeNighttimeFactual({
+        ...summary,
+        postBedtimeUsageMs: 0,
+        lastRecordedActivityAt: null,
+        lastRecordedAppLabel: null,
+      }),
+    ).toBe('Không ghi nhận sử dụng thiết bị trong khung giờ đi ngủ dự kiến.');
+
     expect(formatShortDateVi('2026-12-04', '2026-12-04')).toEqual({
       title: 'Hôm nay · 04/12',
       shortLabel: '04/12',

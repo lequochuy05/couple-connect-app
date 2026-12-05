@@ -14,6 +14,15 @@ export type AlarmSoundKey =
   | 'ping_nho_cuc_kit'
   | 'ping_nho_hon_thuong';
 
+export type GameSoundEffect =
+  | 'caro_aim'
+  | 'caro_place'
+  | 'caro_win'
+  | 'caro_lose'
+  | 'caro_reset'
+  | 'wheel_tick'
+  | 'wheel_win';
+
 export type NativeTelemetryStatus =
   | 'AVAILABLE'
   | 'NO_RECORDED_USAGE'
@@ -68,6 +77,11 @@ export interface NativeBatteryStatus {
   batteryCharging: boolean | null;
 }
 
+export interface NativeAlertServiceTokens {
+  accessToken: string | null;
+  refreshToken: string | null;
+}
+
 interface ScreenTimeNativeModuleInterface {
   hasUsageAccessPermission(): Promise<boolean>;
   openUsageAccessSettings(): Promise<void>;
@@ -89,6 +103,7 @@ interface ScreenTimeNativeModuleInterface {
     soundKey?: AlarmSoundKey,
   ): Promise<boolean>;
   stopBedtimeAlarm(): Promise<void>;
+  playGameSound(effect: GameSoundEffect): Promise<boolean>;
   startPartnerAlertService(
     apiBaseUrl: string,
     wsBaseUrl: string,
@@ -107,6 +122,7 @@ interface ScreenTimeNativeModuleInterface {
   getApkDownloadProgress(): Promise<NativeApkDownloadProgress>;
   installDownloadedApk(): Promise<'STARTED' | 'PERMISSION_REQUIRED' | 'FAILED'>;
   getBatteryStatus(): Promise<NativeBatteryStatus>;
+  getAlertServiceTokens(): Promise<NativeAlertServiceTokens>;
   addListener?: (
     eventName: 'onFcmPartnerNotification',
     listener: (payload: NativeFcmNotificationPayload) => void,
@@ -298,5 +314,27 @@ export async function getBatteryStatus(): Promise<NativeBatteryStatus> {
     return await nativeModule.getBatteryStatus();
   } catch {
     return { batteryPercent: null, batteryCharging: null };
+  }
+}
+
+export async function getAlertServiceTokens(): Promise<NativeAlertServiceTokens> {
+  if (!nativeModule || typeof nativeModule.getAlertServiceTokens !== 'function') {
+    return { accessToken: null, refreshToken: null };
+  }
+  try {
+    return await nativeModule.getAlertServiceTokens();
+  } catch {
+    return { accessToken: null, refreshToken: null };
+  }
+}
+
+export async function playGameSound(effect: GameSoundEffect): Promise<boolean> {
+  if (!nativeModule || typeof nativeModule.playGameSound !== 'function') {
+    return false;
+  }
+  try {
+    return await nativeModule.playGameSound(effect);
+  } catch {
+    return false;
   }
 }

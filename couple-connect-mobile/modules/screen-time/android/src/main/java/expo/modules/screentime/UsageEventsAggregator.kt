@@ -49,6 +49,11 @@ internal data class AggregatedDailyUsage(
  */
 internal object UsageEventsAggregator {
 
+  private data class NightOverlapResult(
+    val durationMs: Long,
+    val lastOverlapEndMs: Long?
+  )
+
   // UsageEvents.Event constants across API 26–35
   const val EVENT_MOVE_TO_FOREGROUND = 1
   const val EVENT_MOVE_TO_BACKGROUND = 2
@@ -86,6 +91,7 @@ internal object UsageEventsAggregator {
     val appDurations = mutableMapOf<Pair<LocalDate, String>, Long>()
     val appNightDurations = mutableMapOf<Pair<LocalDate, String>, Long>()
     val appLastUsed = mutableMapOf<Pair<LocalDate, String>, Long>()
+    val appLastNightUsed = mutableMapOf<Pair<LocalDate, String>, Long>()
 
     for (ev in sorted) {
       if (ev.timestampMs > endUtcMs) continue
@@ -109,7 +115,8 @@ internal object UsageEventsAggregator {
               wakeTime = wakeTime,
               appDurations = appDurations,
               appNightDurations = appNightDurations,
-              appLastUsed = appLastUsed
+              appLastUsed = appLastUsed,
+              appLastNightUsed = appLastNightUsed
             )
           }
         }
@@ -128,7 +135,8 @@ internal object UsageEventsAggregator {
           wakeTime = wakeTime,
           appDurations = appDurations,
           appNightDurations = appNightDurations,
-          appLastUsed = appLastUsed
+          appLastUsed = appLastUsed,
+          appLastNightUsed = appLastNightUsed
         )
       }
     }
@@ -154,7 +162,14 @@ internal object UsageEventsAggregator {
 
       val totalMs = appItems.sumOf { it.foregroundMs }
       val nightMs = appItems.sumOf { it.nighttimeMs }
-      val lastApp = appItems.filter { it.lastUsedAtMs != null }.maxByOrNull { it.lastUsedAtMs!! }
+      val lastNightEntry = appLastNightUsed.entries
+        .filter { it.key.first == date }
+        .maxByOrNull { it.value }
+      val lastNightPkg = if (nightMs > 0L) lastNightEntry?.key?.second else null
+      val lastNightLabel = lastNightPkg?.let { pkg ->
+        appItems.firstOrNull { it.packageName == pkg }?.appLabel ?: metadataProvider(pkg).label
+      }
+      val lastNightAtMs = if (nightMs > 0L) lastNightEntry?.value else null
 
       AggregatedDailyUsage(
         localDate = date.toString(),
@@ -164,8 +179,8 @@ internal object UsageEventsAggregator {
         appLaunchCount = launchesByDate[date] ?: 0,
         telemetryStatus = if (totalMs > 0L) "AVAILABLE" else "NO_RECORDED_USAGE",
         collectedAtMs = collectedAtMs,
-        lastRecordedActivityAtMs = lastApp?.lastUsedAtMs,
-        lastRecordedAppLabel = lastApp?.appLabel,
+        lastRecordedActivityAtMs = lastNightAtMs,
+        lastRecordedAppLabel = lastNightLabel,
         apps = appItems
       )
     }
@@ -180,7 +195,8 @@ internal object UsageEventsAggregator {
     wakeTime: LocalTime?,
     appDurations: MutableMap<Pair<LocalDate, String>, Long>,
     appNightDurations: MutableMap<Pair<LocalDate, String>, Long>,
-    appLastUsed: MutableMap<Pair<LocalDate, String>, Long>
+    appLastUsed: MutableMap<Pair<LocalDate, String>, Long>,
+    appLastNightUsed: MutableMap<Pair<LocalDate, String>, Long>
   ) {
     var cursor = intervalStartMs
     while (cursor < intervalEndMs) {
@@ -196,9 +212,13 @@ internal object UsageEventsAggregator {
         appLastUsed[key] = max(appLastUsed[key] ?: 0L, sliceEnd)
 
         if (bedtime != null && wakeTime != null) {
-          val nightOverlap = computeNightOverlapMs(cursor, sliceEnd, date, zone, bedtime, wakeTime)
-          if (nightOverlap > 0) {
-            appNightDurations[key] = (appNightDurations[key] ?: 0L) + nightOverlap
+          val nightOverlap = computeNightOverlap(cursor, sliceEnd, date, zone, bedtime, wakeTime)
+          if (nightOverlap.durationMs > 0) {
+            appNightDurations[key] = (appNightDurations[key] ?: 0L) + nightOverlap.durationMs
+            val overlapEndMs = nightOverlap.lastOverlapEndMs
+            if (overlapEndMs != null) {
+              appLastNightUsed[key] = max(appLastNightUsed[key] ?: 0L, overlapEndMs)
+            }
           }
         }
       }
@@ -206,21 +226,21 @@ internal object UsageEventsAggregator {
     }
   }
 
-  private fun computeNightOverlapMs(
+  private fun computeNightOverlap(
     sliceStartMs: Long,
     sliceEndMs: Long,
     date: LocalDate,
     zone: ZoneId,
     bedtime: LocalTime,
     wakeTime: LocalTime
-  ): Long {
+  ): NightOverlapResult {
     val windows = mutableListOf<Pair<Long, Long>>()
+    val endOfDay = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
     if (bedtime.isAfter(wakeTime)) {
       // Cross-midnight schedule (e.g., 23:00 to 07:00): covers [00:00..wakeTime] and [bedtime..24:00] on local date
       val startOfDay = date.atStartOfDay(zone).toInstant().toEpochMilli()
       val wakeMs = ZonedDateTime.of(date, wakeTime, zone).toInstant().toEpochMilli()
       val bedMs = ZonedDateTime.of(date, bedtime, zone).toInstant().toEpochMilli()
-      val endOfDay = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
       windows.add(startOfDay to wakeMs)
       windows.add(bedMs to endOfDay)
     } else {
@@ -230,13 +250,16 @@ internal object UsageEventsAggregator {
     }
 
     var total = 0L
+    var maxEnd: Long? = null
     for ((wStart, wEnd) in windows) {
       val overlapStart = max(sliceStartMs, wStart)
       val overlapEnd = min(sliceEndMs, wEnd)
       if (overlapEnd > overlapStart) {
         total += (overlapEnd - overlapStart)
+        val clampedEnd = min(overlapEnd, endOfDay - 1_000L).coerceAtLeast(overlapStart)
+        maxEnd = if (maxEnd == null) clampedEnd else max(maxEnd, clampedEnd)
       }
     }
-    return total
+    return NightOverlapResult(total, maxEnd)
   }
 }

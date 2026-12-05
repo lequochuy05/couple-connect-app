@@ -81,6 +81,10 @@ class ScreenTimeModule : Module() {
       BedtimeAlarmHelper.stopAlarm(appContext.reactContext)
     }
 
+    AsyncFunction("playGameSound") { effect: String ->
+      GameSoundHelper.playEffect(effect)
+    }
+
     AsyncFunction("startPartnerAlertService") {
       apiBaseUrl: String,
       wsBaseUrl: String,
@@ -200,6 +204,12 @@ class ScreenTimeModule : Module() {
         "batteryPercent" to percent,
         "batteryCharging" to charging
       )
+    }
+
+    AsyncFunction("getAlertServiceTokens") {
+      val context = appContext.reactContext
+        ?: return@AsyncFunction mapOf("accessToken" to null, "refreshToken" to null)
+      PartnerAlertForegroundService.getStoredTokens(context)
     }
 
     OnDestroy {

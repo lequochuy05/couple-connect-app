@@ -98,6 +98,11 @@ class CoupleConnectEndToEndIntegrationTest extends IntegrationTestBase {
 
         alice = login(aliceEmail, "NewPassword456!");
 
+        // Missing or invalid/expired JWT must return 401 Unauthorized (not 403) so mobile refreshes tokens
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header("Authorization", "Bearer invalid.jwt.token"))
+                .andExpect(status().isUnauthorized());
+
         // Register devices
         DeviceResponse aliceDevice = registerDevice(alice.accessToken(), "install-alice-" + suffix, "Pixel 8");
         DeviceResponse bobDevice = registerDevice(bob.accessToken(), "install-bob-" + suffix, "Galaxy S24");

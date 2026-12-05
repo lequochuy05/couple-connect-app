@@ -4,12 +4,14 @@ import {
   AppVersionRelease,
   AuthSession,
   BatchSyncAck,
+  CaroGameState,
   CoupleActivityComparison,
   CoupleDashboard,
   CoupleInvitation,
   CouplePair,
   CreateGeofenceInput,
   DailyScreenTime,
+  DecisionWheelState,
   Geofence,
   InstalledAppVersion,
   LatestLocations,
@@ -86,6 +88,8 @@ export interface LocationRepository {
     onStatusChange?: (connected: boolean) => void,
     onPartnerNotification?: (item: NotificationItem) => void,
     onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
+    onCaroUpdate?: (game: CaroGameState) => void,
+    onWheelUpdate?: (wheel: DecisionWheelState) => void,
   ): Promise<() => void>;
   syncDeviceTelemetry(input?: {
     batteryPercent: number | null;
@@ -150,4 +154,13 @@ export interface AppUpdateRepository {
   startDownload(apkUrl: string): Promise<boolean>;
   getDownloadProgress(): Promise<ApkDownloadProgress>;
   installDownloadedApk(): Promise<'STARTED' | 'PERMISSION_REQUIRED' | 'FAILED'>;
+}
+
+export interface GameRepository {
+  getCaroGame(): Promise<CaroGameState>;
+  makeCaroMove(row: number, col: number): Promise<CaroGameState>;
+  resetCaroGame(): Promise<CaroGameState>;
+  getDecisionWheel(): Promise<DecisionWheelState>;
+  updateDecisionWheel(input: { title?: string; options: string[] }): Promise<DecisionWheelState>;
+  spinDecisionWheel(): Promise<DecisionWheelState>;
 }

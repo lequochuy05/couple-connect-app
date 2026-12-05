@@ -1,4 +1,6 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
+import { Platform } from 'react-native';
+import { getAlertServiceTokens, startPartnerAlertService } from '@modules/screen-time';
 import { getAppEnvironment } from '@/shared/config/env';
 import { AppError, AppErrorCode } from '@/shared/errors/AppError';
 import { SecureTokenStorage } from '@/infrastructure/native/SecureTokenStorage';
@@ -46,6 +48,10 @@ export class HttpClient {
     this.onSessionExpired = handler;
   }
 
+  refreshAccessToken(): Promise<string | null> {
+    return this.refreshAccessTokenSingleFlight();
+  }
+
   private setupInterceptors(): void {
     this.axiosInstance.interceptors.request.use(async (config) => {
       const token = await this.tokenStorage.getAccessToken();
@@ -89,10 +95,27 @@ export class HttpClient {
     this.refreshPromise = (async () => {
       try {
         const refreshToken = await this.tokenStorage.getRefreshToken();
+        const env = getAppEnvironment();
+
+        // Check if background PartnerAlertForegroundService already rotated tokens ahead of JS storage
+        if (Platform?.OS === 'android') {
+          const nativeTokens = await getAlertServiceTokens().catch(() => null);
+          if (
+            nativeTokens?.accessToken &&
+            nativeTokens.refreshToken &&
+            nativeTokens.refreshToken !== refreshToken
+          ) {
+            await this.tokenStorage.saveTokens({
+              accessToken: nativeTokens.accessToken,
+              refreshToken: nativeTokens.refreshToken,
+            });
+            return nativeTokens.accessToken;
+          }
+        }
+
         if (!refreshToken) {
           return null;
         }
-        const env = getAppEnvironment();
         const { data } = await axios.post<RefreshResponse>(
           `${env.apiBaseUrl}/api/v1/auth/refresh`,
           { refreshToken },
@@ -102,6 +125,14 @@ export class HttpClient {
           accessToken: data.accessToken,
           refreshToken: data.refreshToken,
         });
+        if (Platform?.OS === 'android') {
+          startPartnerAlertService(
+            env.apiBaseUrl,
+            env.wsBaseUrl,
+            data.accessToken,
+            data.refreshToken,
+          ).catch(() => {});
+        }
         return data.accessToken;
       } catch {
         await this.tokenStorage.clearTokens();

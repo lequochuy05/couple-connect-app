@@ -1,5 +1,7 @@
 import {
   buildRealtimeWsUrl,
+  parseCaroGameMessage,
+  parseDecisionWheelMessage,
   parsePartnerBatteryMessage,
   parsePartnerLocationMessage,
   parsePartnerNotificationMessage,
@@ -133,5 +135,96 @@ describe('RealtimeLocationClient', () => {
     } finally {
       (global as unknown as { WebSocket: unknown }).WebSocket = OriginalWs;
     }
+  });
+
+  it('refreshes expired token on failed-before-open close and reconnects with new token', async () => {
+    jest.useFakeTimers();
+    const instances: Array<{
+      onopen?: () => void;
+      onclose?: () => void;
+      close: () => void;
+      readyState: number;
+    }> = [];
+
+    const OriginalWs = global.WebSocket;
+    (global as unknown as { WebSocket: unknown }).WebSocket = jest.fn(() => {
+      const inst = { readyState: 0, close: jest.fn() };
+      instances.push(inst);
+      return inst;
+    });
+
+    try {
+      const client = new RealtimeLocationClient();
+      const onAuthRefreshNeeded = jest.fn().mockResolvedValue('fresh-jwt-2');
+      const tokenProvider = jest.fn().mockResolvedValue('expired-jwt-1');
+
+      const disconnect = client.connect(tokenProvider, {
+        onPartnerLocation: jest.fn(),
+        onAuthRefreshNeeded,
+      });
+
+      await Promise.resolve();
+      expect(global.WebSocket).toHaveBeenCalledWith(expect.stringContaining('token=expired-jwt-1'));
+
+      // Simulate handshake failure before onopen
+      instances[0]?.onclose?.();
+      expect(onAuthRefreshNeeded).toHaveBeenCalledTimes(1);
+
+      for (let i = 0; i < 6; i += 1) {
+        await Promise.resolve();
+      }
+      jest.advanceTimersByTime(2_100);
+
+      expect(global.WebSocket).toHaveBeenCalledWith(expect.stringContaining('token=fresh-jwt-2'));
+      disconnect();
+    } finally {
+      jest.useRealTimers();
+      (global as unknown as { WebSocket: unknown }).WebSocket = OriginalWs;
+    }
+  });
+
+  it('parses CARO_GAME_UPDATE and DECISION_WHEEL_UPDATE frames', () => {
+    const caroRaw = JSON.stringify({
+      type: 'CARO_GAME_UPDATE',
+      game: {
+        couplePairId: 'pair-1',
+        boardSize: 15,
+        playerXUserId: 'u1',
+        playerOUserId: 'u2',
+        currentTurnUserId: 'u2',
+        status: 'PLAYING',
+        winnerUserId: null,
+        cells: Array(225).fill(''),
+        lastMoveRow: 7,
+        lastMoveCol: 7,
+        winningCells: [],
+        roundNumber: 1,
+        scores: { u1: 0, u2: 0 },
+        draws: 0,
+        lastMoveAt: '2026-12-05T03:00:00Z',
+      },
+    });
+    const caro = parseCaroGameMessage(caroRaw);
+    expect(caro?.couplePairId).toBe('pair-1');
+    expect(caro?.lastMoveRow).toBe(7);
+    expect(parseCaroGameMessage(JSON.stringify({ type: 'OTHER' }))).toBeNull();
+
+    const wheelRaw = JSON.stringify({
+      type: 'DECISION_WHEEL_UPDATE',
+      wheel: {
+        couplePairId: 'pair-1',
+        title: 'Hôm nay ăn gì?',
+        options: ['Bún bò', 'Trà sữa'],
+        lastSpinId: 'spin-1',
+        lastWinningIndex: 1,
+        lastWinningOption: 'Trà sữa',
+        lastSpunByUserId: 'u1',
+        lastSpunAt: '2026-12-05T03:01:00Z',
+      },
+    });
+    const wheel = parseDecisionWheelMessage(wheelRaw);
+    expect(wheel?.lastWinningOption).toBe('Trà sữa');
+    expect(wheel?.options).toEqual(['Bún bò', 'Trà sữa']);
+    expect(parseDecisionWheelMessage(JSON.stringify({ type: 'OTHER' }))).toBeNull();
   });
 });

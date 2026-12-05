@@ -4,12 +4,14 @@ import {
   AppVersionRelease,
   AuthSession,
   BatchSyncAck,
+  CaroGameState,
   CoupleActivityComparison,
   CoupleDashboard,
   CoupleInvitation,
   CouplePair,
   CreateGeofenceInput,
   DailyScreenTime,
+  DecisionWheelState,
   Geofence,
   LatestLocations,
   LocationHistory,
@@ -317,6 +319,36 @@ export class CoupleConnectApiClient {
     const { data } = await this.http.post<NotificationItem>('/api/v1/notifications/love-ping', {
       message: message.trim(),
     });
+    return data;
+  }
+
+  async getCaroGame(): Promise<CaroGameState> {
+    const { data } = await this.http.get<CaroGameState>('/api/v1/games/caro');
+    return data;
+  }
+
+  async makeCaroMove(row: number, col: number): Promise<CaroGameState> {
+    const { data } = await this.http.post<CaroGameState>('/api/v1/games/caro/move', { row, col });
+    return data;
+  }
+
+  async resetCaroGame(): Promise<CaroGameState> {
+    const { data } = await this.http.post<CaroGameState>('/api/v1/games/caro/reset');
+    return data;
+  }
+
+  async getDecisionWheel(): Promise<DecisionWheelState> {
+    const { data } = await this.http.get<DecisionWheelState>('/api/v1/games/wheel');
+    return data;
+  }
+
+  async updateDecisionWheel(body: { title?: string; options: string[] }): Promise<DecisionWheelState> {
+    const { data } = await this.http.put<DecisionWheelState>('/api/v1/games/wheel', body);
+    return data;
+  }
+
+  async spinDecisionWheel(): Promise<DecisionWheelState> {
+    const { data } = await this.http.post<DecisionWheelState>('/api/v1/games/wheel/spin');
     return data;
   }
 }

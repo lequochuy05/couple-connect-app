@@ -104,6 +104,14 @@ class PartnerAlertForegroundService : Service() {
       }
     }
 
+    fun getStoredTokens(context: Context): Map<String, String?> {
+      val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      return mapOf(
+        "accessToken" to prefs.getString(KEY_ACCESS_TOKEN, null),
+        "refreshToken" to prefs.getString(KEY_REFRESH_TOKEN, null)
+      )
+    }
+
     fun markNotificationReadAsync(context: Context, notificationId: String) {
       if (notificationId.isBlank()) return
       val appContext = context.applicationContext

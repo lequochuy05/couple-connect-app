@@ -4,6 +4,7 @@ import {
   AuthRepository,
   CoupleRepository,
   DashboardRepository,
+  GameRepository,
   LocationRepository,
   NotificationRepository,
   PrivacyRepository,
@@ -11,8 +12,10 @@ import {
 } from '@/domain/repositories/repositories';
 import {
   AppUpdateCheckResult,
+  CaroGameState,
   CouplePair,
   CreateGeofenceInput,
+  DecisionWheelState,
   LocationPoint,
   NotificationItem,
   PartnerAlarmKind,
@@ -213,12 +216,16 @@ export class LocationUseCases {
     onStatusChange?: (connected: boolean) => void,
     onPartnerNotification?: (item: NotificationItem) => void,
     onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
+    onCaroUpdate?: (game: CaroGameState) => void,
+    onWheelUpdate?: (wheel: DecisionWheelState) => void,
   ) {
     return this.locationRepo.connectPartnerRealtime(
       onPartnerLocation,
       onStatusChange,
       onPartnerNotification,
       onPartnerBattery,
+      onCaroUpdate,
+      onWheelUpdate,
     );
   }
 
@@ -429,5 +436,43 @@ export class AppUpdateUseCases {
 
   installDownloadedApk() {
     return this.appUpdateRepo.installDownloadedApk();
+  }
+}
+
+export class GameUseCases {
+  constructor(private readonly gameRepo: GameRepository) {}
+
+  getCaroGame() {
+    return this.gameRepo.getCaroGame();
+  }
+
+  makeCaroMove(row: number, col: number) {
+    if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || row >= 15 || col < 0 || col >= 15) {
+      throw new AppError('VALIDATION_ERROR', 'Nước đi không hợp lệ.');
+    }
+    return this.gameRepo.makeCaroMove(row, col);
+  }
+
+  resetCaroGame() {
+    return this.gameRepo.resetCaroGame();
+  }
+
+  getDecisionWheel() {
+    return this.gameRepo.getDecisionWheel();
+  }
+
+  updateDecisionWheel(input: { title?: string; options: string[] }) {
+    const cleaned = input.options.map((item) => item.trim()).filter(Boolean);
+    if (cleaned.length < 2 || cleaned.length > 12) {
+      throw new AppError('VALIDATION_ERROR', 'Vòng quay cần từ 2 đến 12 lựa chọn.');
+    }
+    return this.gameRepo.updateDecisionWheel({
+      title: input.title?.trim() || undefined,
+      options: cleaned,
+    });
+  }
+
+  spinDecisionWheel() {
+    return this.gameRepo.spinDecisionWheel();
   }
 }

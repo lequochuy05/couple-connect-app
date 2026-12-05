@@ -268,3 +268,34 @@ export interface AppUpdateCheckResult {
   current: InstalledAppVersion;
   latest: AppVersionRelease;
 }
+
+export type CaroGameStatus = 'PLAYING' | 'X_WON' | 'O_WON' | 'DRAW';
+
+export interface CaroGameState {
+  couplePairId: string;
+  boardSize: number;
+  playerXUserId: string;
+  playerOUserId: string;
+  currentTurnUserId: string;
+  status: CaroGameStatus;
+  winnerUserId: string | null;
+  cells: string[];
+  lastMoveRow: number | null;
+  lastMoveCol: number | null;
+  winningCells: number[];
+  roundNumber: number;
+  scores: Record<string, number>;
+  draws: number;
+  lastMoveAt: string | null;
+}
+
+export interface DecisionWheelState {
+  couplePairId: string;
+  title: string;
+  options: string[];
+  lastSpinId: string | null;
+  lastWinningIndex: number | null;
+  lastWinningOption: string | null;
+  lastSpunByUserId: string | null;
+  lastSpunAt: string | null;
+}

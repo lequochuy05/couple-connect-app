@@ -4,6 +4,7 @@ import {
   AuthRepository,
   CoupleRepository,
   DashboardRepository,
+  GameRepository,
   LocationRepository,
   NotificationRepository,
   PrivacyRepository,
@@ -12,8 +13,10 @@ import {
 import {
   AuthSession,
   BatchSyncAck,
+  CaroGameState,
   CouplePair,
   CreateGeofenceInput,
+  DecisionWheelState,
   Geofence,
   LocalOsPermissionsSnapshot,
   LocationPoint,
@@ -314,6 +317,7 @@ export class LocationRepositoryImpl implements LocationRepository {
     private readonly realtimeClient?: RealtimeLocationClient,
     private readonly onBackgroundWake?: (deviceId: string) => Promise<void>,
     private readonly deviceInfo?: DeviceInfoAdapter,
+    private readonly refreshAccessToken?: () => Promise<string | null>,
   ) {}
 
   private async readBatterySnapshot(): Promise<{
@@ -422,20 +426,26 @@ export class LocationRepositoryImpl implements LocationRepository {
     onStatusChange?: (connected: boolean) => void,
     onPartnerNotification?: (item: NotificationItem) => void,
     onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
+    onCaroUpdate?: (game: CaroGameState) => void,
+    onWheelUpdate?: (wheel: DecisionWheelState) => void,
   ): Promise<() => void> {
     if (!this.tokenStorage || !this.realtimeClient) {
       return () => {};
     }
-    const token = await this.tokenStorage.getAccessToken();
+    const tokenStorage = this.tokenStorage;
+    const token = await tokenStorage.getAccessToken();
     if (!token) {
       onStatusChange?.(false);
       return () => {};
     }
-    return this.realtimeClient.connect(token, {
+    return this.realtimeClient.connect(() => tokenStorage.getAccessToken(), {
       onPartnerLocation,
       onPartnerNotification,
       onPartnerBattery,
+      onCaroUpdate,
+      onWheelUpdate,
       onConnectionChange: onStatusChange,
+      onAuthRefreshNeeded: this.refreshAccessToken,
     });
   }
 
@@ -841,5 +851,33 @@ export class AppUpdateRepositoryImpl implements AppUpdateRepository {
 
   installDownloadedApk() {
     return this.apkUpdater.installDownloadedApk();
+  }
+}
+
+export class GameRepositoryImpl implements GameRepository {
+  constructor(private readonly api: CoupleConnectApiClient) {}
+
+  getCaroGame() {
+    return this.api.getCaroGame();
+  }
+
+  makeCaroMove(row: number, col: number) {
+    return this.api.makeCaroMove(row, col);
+  }
+
+  resetCaroGame() {
+    return this.api.resetCaroGame();
+  }
+
+  getDecisionWheel() {
+    return this.api.getDecisionWheel();
+  }
+
+  updateDecisionWheel(input: { title?: string; options: string[] }) {
+    return this.api.updateDecisionWheel(input);
+  }
+
+  spinDecisionWheel() {
+    return this.api.spinDecisionWheel();
   }
 }
