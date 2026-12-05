@@ -4,9 +4,12 @@ import com.coupleconnect.dto.response.AppVersionResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,10 +29,15 @@ public class AppVersionService {
             Pattern.compile("^v?(\\d+\\.\\d+\\.\\d+)(?:\\+(\\d+))?.*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern BODY_BUILD_PATTERN =
             Pattern.compile("versionCode\\s*[:=]\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern APK_HREF_PATTERN =
+            Pattern.compile("href=\"([^\"]+\\.apk)\"", Pattern.CASE_INSENSITIVE);
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
     private static final Duration NEGATIVE_CACHE_TTL = Duration.ofMinutes(1);
 
     private record CachedRelease(AppVersionResponse response, Instant expiresAt) {
+    }
+
+    private record ParsedTagMeta(String versionName, int versionCode) {
     }
 
     private final ObjectMapper objectMapper;
@@ -41,6 +49,7 @@ public class AppVersionService {
     private final boolean configuredMandatory;
     private final String githubRepo;
     private final HttpClient httpClient;
+    private final HttpClient noRedirectHttpClient;
     private final AtomicReference<CachedRelease> cache = new AtomicReference<>();
 
     public AppVersionService(
@@ -64,6 +73,10 @@ public class AppVersionService {
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        this.noRedirectHttpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
@@ -117,15 +130,129 @@ public class AppVersionService {
                     .GET()
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) {
-                log.debug("GitHub releases/latest returned status={}", response.statusCode());
+            if (response.statusCode() == 200) {
+                AppVersionResponse parsed = parseGitHubReleaseJson(response.body(), now);
+                if (parsed != null) {
+                    return parsed;
+                }
+            } else {
+                log.warn("GitHub API releases/latest returned status={}, falling back to GitHub web release",
+                        response.statusCode());
+            }
+        } catch (Exception ex) {
+            log.warn("Unable to fetch latest GitHub API release for repo={}, trying web fallback",
+                    githubRepo, ex);
+        }
+        return fetchLatestFromGitHubWeb(now);
+    }
+
+    private AppVersionResponse fetchLatestFromGitHubWeb(Instant now) {
+        try {
+            String latestUrl = "https://github.com/" + githubRepo + "/releases/latest";
+            HttpRequest redirectReq = HttpRequest.newBuilder()
+                    .uri(URI.create(latestUrl))
+                    .timeout(Duration.ofSeconds(6))
+                    .header("User-Agent", "couple-connect-backend")
+                    .GET()
+                    .build();
+            HttpResponse<Void> redirectResp = noRedirectHttpClient.send(
+                    redirectReq, HttpResponse.BodyHandlers.discarding());
+            String location = redirectResp.headers().firstValue("location").orElse("");
+            String tagName = extractTagFromReleaseLocation(location);
+            if (tagName == null || tagName.isBlank()) {
                 return null;
             }
-            return parseGitHubReleaseJson(response.body(), now);
+
+            String encodedTag = URLEncoder.encode(tagName, StandardCharsets.UTF_8);
+            String assetsUrl = "https://github.com/" + githubRepo + "/releases/expanded_assets/" + encodedTag;
+            HttpRequest assetsReq = HttpRequest.newBuilder()
+                    .uri(URI.create(assetsUrl))
+                    .timeout(Duration.ofSeconds(6))
+                    .header("User-Agent", "couple-connect-backend")
+                    .GET()
+                    .build();
+            HttpResponse<String> assetsResp = httpClient.send(assetsReq, HttpResponse.BodyHandlers.ofString());
+            if (assetsResp.statusCode() != 200) {
+                log.warn("GitHub web expanded_assets returned status={} for tag={}",
+                        assetsResp.statusCode(), tagName);
+                return null;
+            }
+            return parseGitHubWebRelease(tagName, assetsResp.body(), now);
         } catch (Exception ex) {
-            log.debug("Unable to fetch latest GitHub release for repo={}", githubRepo, ex);
+            log.warn("GitHub web release fallback failed for repo={}", githubRepo, ex);
             return null;
         }
+    }
+
+    static String extractTagFromReleaseLocation(String location) {
+        if (location == null || location.isBlank()) {
+            return null;
+        }
+        String marker = "/releases/tag/";
+        int idx = location.indexOf(marker);
+        if (idx < 0) {
+            return null;
+        }
+        String raw = location.substring(idx + marker.length()).trim();
+        int queryIdx = raw.indexOf('?');
+        if (queryIdx >= 0) {
+            raw = raw.substring(0, queryIdx);
+        }
+        if (raw.isBlank()) {
+            return null;
+        }
+        return URLDecoder.decode(raw.replace("+", "%2B"), StandardCharsets.UTF_8);
+    }
+
+    AppVersionResponse parseGitHubWebRelease(String tagName, String expandedAssetsHtml, Instant publishedAt) {
+        if (tagName == null || tagName.isBlank() || expandedAssetsHtml == null) {
+            return null;
+        }
+        Matcher hrefMatcher = APK_HREF_PATTERN.matcher(expandedAssetsHtml);
+        if (!hrefMatcher.find()) {
+            return null;
+        }
+        String href = hrefMatcher.group(1);
+        String apkUrl = href.startsWith("http") ? href : "https://github.com" + href;
+        ParsedTagMeta meta = resolveTagMetadata(tagName, "");
+        return new AppVersionResponse(
+                meta.versionCode(),
+                meta.versionName(),
+                apkUrl,
+                "Phiên bản mới Couple Connect v" + meta.versionName() + " đã sẵn sàng.",
+                false,
+                publishedAt
+        );
+    }
+
+    private static ParsedTagMeta resolveTagMetadata(String tagName, String body) {
+        String versionName = "0.3.0";
+        int versionCode = 0;
+
+        Matcher tagMatcher = TAG_VERSION_PATTERN.matcher(tagName.trim());
+        if (tagMatcher.matches()) {
+            versionName = tagMatcher.group(1);
+            String buildPart = tagMatcher.group(2);
+            if (buildPart != null && !buildPart.isBlank()) {
+                versionCode = Integer.parseInt(buildPart);
+            }
+        } else if (!tagName.isBlank()) {
+            String trimmed = tagName.trim();
+            versionName = trimmed.startsWith("v") ? trimmed.substring(1) : trimmed;
+        }
+
+        if (versionCode <= 0 && body != null && !body.isBlank()) {
+            Matcher bodyMatcher = BODY_BUILD_PATTERN.matcher(body);
+            if (bodyMatcher.find()) {
+                versionCode = Integer.parseInt(bodyMatcher.group(1));
+            }
+        }
+
+        if (versionCode <= 0) {
+            versionCode = deriveFallbackVersionCode(versionName);
+        }
+
+        return new ParsedTagMeta(versionName, versionCode);
     }
 
     AppVersionResponse parseGitHubReleaseJson(String jsonBody, Instant fallbackInstant) {
@@ -135,30 +262,7 @@ public class AppVersionService {
             String body = root.path("body").asText("").trim();
             String publishedStr = root.path("published_at").asText("").trim();
 
-            String versionName = "0.2.0";
-            int versionCode = 0;
-
-            Matcher tagMatcher = TAG_VERSION_PATTERN.matcher(tagName);
-            if (tagMatcher.matches()) {
-                versionName = tagMatcher.group(1);
-                String buildPart = tagMatcher.group(2);
-                if (buildPart != null && !buildPart.isBlank()) {
-                    versionCode = Integer.parseInt(buildPart);
-                }
-            } else if (!tagName.isBlank()) {
-                versionName = tagName.startsWith("v") ? tagName.substring(1) : tagName;
-            }
-
-            if (versionCode <= 0 && !body.isBlank()) {
-                Matcher bodyMatcher = BODY_BUILD_PATTERN.matcher(body);
-                if (bodyMatcher.find()) {
-                    versionCode = Integer.parseInt(bodyMatcher.group(1));
-                }
-            }
-
-            if (versionCode <= 0) {
-                versionCode = deriveFallbackVersionCode(versionName);
-            }
+            ParsedTagMeta meta = resolveTagMetadata(tagName, body);
 
             String apkUrl = null;
             JsonNode assets = root.path("assets");
@@ -182,8 +286,8 @@ public class AppVersionService {
 
             boolean mandatory = body.contains("[MANDATORY]");
             return new AppVersionResponse(
-                    versionCode,
-                    versionName,
+                    meta.versionCode(),
+                    meta.versionName(),
                     apkUrl,
                     body.isBlank() ? null : body,
                     mandatory,

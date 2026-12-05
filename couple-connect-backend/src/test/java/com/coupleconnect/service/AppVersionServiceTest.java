@@ -88,4 +88,39 @@ class AppVersionServiceTest {
         assertThat(res.latestVersionName()).isEqualTo("0.3.0");
         assertThat(res.apkUrl()).isNull();
     }
+
+    @Test
+    void extractsTagAndApkHrefFromGitHubWebReleaseFallback() {
+        AppVersionService service = new AppVersionService(
+                objectMapper,
+                fixedClock,
+                0,
+                "",
+                "",
+                "",
+                false,
+                ""
+        );
+
+        String tag = AppVersionService.extractTagFromReleaseLocation(
+                "https://github.com/lequochuy05/couple-connect-app/releases/tag/v0.3.0%2B3"
+        );
+        assertThat(tag).isEqualTo("v0.3.0+3");
+        assertThat(AppVersionService.extractTagFromReleaseLocation(
+                "https://github.com/lequochuy05/couple-connect-app/releases/tag/v0.3.0+3"
+        )).isEqualTo("v0.3.0+3");
+
+        String html = """
+                <a href="/lequochuy05/couple-connect-app/releases/download/v0.3.0%2B3/couple-connect-v0.3.0.apk">
+                  couple-connect-v0.3.0.apk
+                </a>
+                """;
+        AppVersionResponse parsed = service.parseGitHubWebRelease(tag, html, fixedClock.instant());
+        assertThat(parsed).isNotNull();
+        assertThat(parsed.latestVersionCode()).isEqualTo(3);
+        assertThat(parsed.latestVersionName()).isEqualTo("0.3.0");
+        assertThat(parsed.apkUrl()).isEqualTo(
+                "https://github.com/lequochuy05/couple-connect-app/releases/download/v0.3.0%2B3/couple-connect-v0.3.0.apk"
+        );
+    }
 }
