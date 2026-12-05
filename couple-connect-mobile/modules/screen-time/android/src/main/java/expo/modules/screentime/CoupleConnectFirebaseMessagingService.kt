@@ -159,11 +159,15 @@ class CoupleConnectFirebaseMessagingService : FirebaseMessagingService() {
     } else if (title.isNotBlank()) {
       when (type) {
         "LOVE_PING" -> {
-          BedtimeAlarmHelper.triggerGentleLovePing(
+          val safeBody = body.ifBlank { title }
+          BedtimeAlarmHelper.triggerBackgroundOrLockscreenAlarm(
             context = applicationContext,
             notificationId = notifId,
+            type = type,
             title = title,
-            body = body.ifBlank { title }
+            body = safeBody,
+            durationMs = 20_000L,
+            soundKey = BedtimeAlarmHelper.resolveLovePingSoundKey(safeBody)
           )
         }
 

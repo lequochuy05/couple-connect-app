@@ -35,6 +35,7 @@ import {
   calculateCoupleMilestone,
   formatPartnerBatteryLabel,
 } from '@/domain/value-objects/CoupleAnniversary';
+import { LOVE_PING_PRESETS } from '@/domain/value-objects/LovePingPresets';
 import {
   describeNighttimeFactual,
   formatDurationVi,
@@ -44,13 +45,6 @@ import { formatDistanceLabel } from '@/shared/utils/geo';
 import { formatAppDisplayName } from '@/shared/utils/appLabels';
 import { NIGHTTIME_DISCLAIMER } from '@/shared/constants/telemetry';
 import { toUserMessage } from '@/shared/errors/AppError';
-
-const LOVE_PING_CHIPS = [
-  'Nhớ bạn 💕',
-  'Hun cái 😘',
-  'Đang làm gì đó? 👀',
-  'Uống nước đi nha 💧',
-] as const;
 
 export function DashboardScreen() {
   const router = useRouter();
@@ -193,24 +187,26 @@ export function DashboardScreen() {
               )}
             </Card>
 
-            {/* Quick 1-Tap Gentle Love Pings */}
+            {/* Quick 1-Tap Voice Love Pings */}
             {data.paired ? (
               <Card variant="tint">
                 <SectionHeader
                   title="Nhắn nhẹ 1 chạm 💕"
-                  subtitle="Rung tim êm dịu, không kêu chuông báo thức"
+                  subtitle="Bấm để phát voice & rung bên máy người yêu"
                   rightAction={<Sparkles size={18} color={BLUSH_COLORS.primary} />}
                 />
                 <View className="flex-row flex-wrap gap-2">
-                  {LOVE_PING_CHIPS.map((chip) => (
+                  {LOVE_PING_PRESETS.map((preset) => (
                     <Pressable
-                      key={chip}
+                      key={preset.soundKey}
                       disabled={sendLovePing.isPending}
                       onPress={async () => {
                         setLovePingStatus(null);
                         try {
-                          await sendLovePing.mutateAsync(chip);
-                          setLovePingStatus(`Đã gửi "${chip}" tới ${partnerName ?? 'người yêu'}!`);
+                          await sendLovePing.mutateAsync(preset.label);
+                          setLovePingStatus(
+                            `Đã gửi voice "${preset.label}" tới ${partnerName ?? 'người yêu'}!`,
+                          );
                         } catch (err) {
                           setLovePingStatus(toUserMessage(err));
                         }
@@ -219,7 +215,7 @@ export function DashboardScreen() {
                         sendLovePing.isPending ? 'opacity-60' : 'active:bg-primary-light'
                       }`}
                     >
-                      <Text className="text-xs font-semibold text-foreground">{chip}</Text>
+                      <Text className="text-xs font-semibold text-foreground">{preset.label}</Text>
                     </Pressable>
                   ))}
                 </View>

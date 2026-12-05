@@ -188,7 +188,7 @@ export interface NighttimeReport {
   partnerDays: FactualNighttimeSummary[];
 }
 
-export type PartnerAlarmKind = 'BEDTIME' | 'WAKEUP';
+export type PartnerAlarmKind = 'BEDTIME' | 'WAKEUP' | 'LOVE_PING';
 
 export interface NotificationItem {
   id: string;

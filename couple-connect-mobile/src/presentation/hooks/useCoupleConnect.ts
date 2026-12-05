@@ -12,6 +12,7 @@ import {
   UpdatePrivacyInput,
 } from '@/domain/entities/models';
 import { todayLocalDateIso } from '@/domain/value-objects/NighttimeStats';
+import { resolveLovePingSoundKey } from '@/domain/value-objects/LovePingPresets';
 import { calculateDistanceMeters } from '@/shared/utils/geo';
 import { clampFontScalePercent, useDisplayStore } from '@/presentation/stores/useDisplayStore';
 import { useRealtimeStore } from '@/presentation/stores/useRealtimeStore';
@@ -437,7 +438,6 @@ export function useRealtimeBridge() {
   const queryClient = useQueryClient();
   const setRealtimeConnected = useRealtimeStore((s) => s.setRealtimeConnected);
   const showBedtimeAlert = useRealtimeStore((s) => s.showBedtimeAlert);
-  const showLovePingBanner = useRealtimeStore((s) => s.showLovePingBanner);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -464,8 +464,16 @@ export function useRealtimeBridge() {
         showBedtimeAlert(item);
         container.notificationUseCases.triggerBedtimeAlarm(item.title, item.body, 'WAKEUP', item.id).catch(() => {});
       } else if (item.type === 'LOVE_PING') {
-        showLovePingBanner(item);
-        container.notificationUseCases.triggerGentleLovePing(item.title, item.body, item.id).catch(() => {});
+        showBedtimeAlert(item);
+        container.notificationUseCases
+          .triggerBedtimeAlarm(
+            item.title,
+            item.body,
+            'LOVE_PING',
+            item.id,
+            resolveLovePingSoundKey(item.body),
+          )
+          .catch(() => {});
       } else if (item.type === 'GEOFENCE_ENTER' || item.type === 'GEOFENCE_EXIT') {
         queryClient.invalidateQueries({ queryKey: queryKeys.latestLocations });
         container.notificationUseCases.showGeofenceAlert(item.title, item.body, item.id).catch(() => {});
@@ -604,7 +612,7 @@ export function useRealtimeBridge() {
       disconnect?.();
       container.notificationUseCases.stopBedtimeAlarm().catch(() => {});
     };
-  }, [isAuthenticated, queryClient, setRealtimeConnected, showBedtimeAlert, showLovePingBanner]);
+  }, [isAuthenticated, queryClient, setRealtimeConnected, showBedtimeAlert]);
 }
 
 export function usePartnerRealtimeLocation(enabled = true) {

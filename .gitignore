@@ -8,6 +8,7 @@ Thumbs.db
 *.orig
 .vscode/
 .idea/
+.voice/
 
 # Environment & Secrets (never commit credentials or signing keys)
 .env
@@ -45,6 +46,7 @@ couple-connect-mobile/ios/
 *.aab
 *.apks
 *.ipa
+voice/
 
 # Java / Maven / Gradle / Kotlin / Android Native
 target/

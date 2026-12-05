@@ -61,6 +61,7 @@ export function BedtimeNudgeModal() {
   }
 
   const isWakeUp = activeAlert.type === 'WAKEUP_CALL';
+  const isLovePing = activeAlert.type === 'LOVE_PING';
 
   const handleStopSound = () => {
     setIsRinging(false);
@@ -104,6 +105,8 @@ export function BedtimeNudgeModal() {
             >
               {isWakeUp ? (
                 <Sun size={26} color="#fde047" />
+              ) : isLovePing ? (
+                <Heart size={26} color={BLUSH_COLORS.heroAccent} fill={BLUSH_COLORS.heroAccent} />
               ) : (
                 <MoonStar size={26} color={BLUSH_COLORS.heroAccent} />
               )}
@@ -119,8 +122,10 @@ export function BedtimeNudgeModal() {
                   {isRinging
                     ? isWakeUp
                       ? 'Đang gọi dậy & rung...'
-                      : 'Đang reo chuông & rung...'
-                    : 'Đã tắt chuông'}
+                      : isLovePing
+                        ? 'Đang phát voice & rung...'
+                        : 'Đang reo chuông & rung...'
+                    : 'Đã tắt tiếng'}
                 </Text>
               </View>
               <Heart size={20} color={BLUSH_COLORS.heroAccent} fill={BLUSH_COLORS.heroAccent} />
@@ -128,7 +133,11 @@ export function BedtimeNudgeModal() {
           </View>
 
           <Text className="text-xs font-semibold uppercase tracking-wider text-white/75">
-            {isWakeUp ? 'Cuộc gọi đánh thức từ người thương' : 'Lời nhắc từ người thương'}
+            {isWakeUp
+              ? 'Cuộc gọi đánh thức từ người thương'
+              : isLovePing
+                ? 'Nhắn iu 1 chạm từ người thương'
+                : 'Lời nhắc từ người thương'}
           </Text>
           <Text className="mt-1 text-xl font-bold text-white">{activeAlert.title}</Text>
           <Text className="mt-3 rounded-2xl bg-white/10 p-4 text-base leading-6 text-white">
@@ -137,10 +146,19 @@ export function BedtimeNudgeModal() {
 
           <View className="mt-5 gap-2.5">
             {isRinging ? (
-              <SecondaryButton label="Tắt chuông" onPress={handleStopSound} />
+              <SecondaryButton
+                label={isLovePing ? 'Tắt tiếng' : 'Tắt chuông'}
+                onPress={handleStopSound}
+              />
             ) : null}
             <PrimaryButton
-              label={isWakeUp ? 'Okie, mình dậy liền ☀️' : 'Okie, đi ngủ liền 😴'}
+              label={
+                isWakeUp
+                  ? 'Okie, mình dậy liền ☀️'
+                  : isLovePing
+                    ? 'Okie, đã nghe iu 💕'
+                    : 'Okie, đi ngủ liền 😴'
+              }
               onPress={handleAcknowledge}
             />
           </View>

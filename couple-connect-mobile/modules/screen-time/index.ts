@@ -1,6 +1,18 @@
 import { EventSubscription, requireOptionalNativeModule } from 'expo-modules-core';
 
-export type AlarmSoundKey = 'di_ngu' | 'thuc_day';
+export type AlarmSoundKey =
+  | 'di_ngu'
+  | 'thuc_day'
+  | 'ping_cho_can_cai'
+  | 'ping_cuc_dang'
+  | 'ping_cuc_kit_thui'
+  | 'ping_dang_lam_gi'
+  | 'ping_e_thuong_a'
+  | 'ping_moaz_ly'
+  | 'ping_moaz_huy'
+  | 'ping_hun_cai_nho'
+  | 'ping_nho_cuc_kit'
+  | 'ping_nho_hon_thuong';
 
 export type NativeTelemetryStatus =
   | 'AVAILABLE'
@@ -240,7 +252,7 @@ export function subscribeFcmPartnerNotifications(
 
 export async function getInstalledAppVersion(): Promise<NativeInstalledAppVersion> {
   if (!nativeModule || typeof nativeModule.getInstalledAppVersion !== 'function') {
-    return { versionName: '0.3.1', versionCode: 4 };
+    return { versionName: '0.3.2', versionCode: 5 };
   }
   return nativeModule.getInstalledAppVersion();
 }

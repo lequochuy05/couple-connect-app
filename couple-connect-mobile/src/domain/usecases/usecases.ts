@@ -366,8 +366,9 @@ export class NotificationUseCases {
     body: string,
     kind: PartnerAlarmKind = 'BEDTIME',
     notificationId?: string,
+    soundKey?: string,
   ) {
-    return this.notificationRepo.triggerBedtimeAlarm(title, body, kind, notificationId);
+    return this.notificationRepo.triggerBedtimeAlarm(title, body, kind, notificationId, soundKey);
   }
 
   stopBedtimeAlarm() {

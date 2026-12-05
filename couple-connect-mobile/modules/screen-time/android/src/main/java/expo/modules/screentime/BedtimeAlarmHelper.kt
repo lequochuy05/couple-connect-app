@@ -26,12 +26,14 @@ object BedtimeAlarmHelper {
 
   const val BEDTIME_ALARM_CHANNEL_ID = "bedtime-reminders-di-ngu-v3"
   const val WAKEUP_ALARM_CHANNEL_ID = "wakeup-calls-thuc-day-v1"
+  const val LOVE_PING_ALARM_CHANNEL_ID = "love-ping-voice-v1"
   const val ALERT_HEADSUP_CHANNEL_ID = "partner-alarm-headsup-v4"
   const val GENERAL_NOTIFICATION_CHANNEL_ID = "partner-general-v1"
   const val LOVE_PING_CHANNEL_ID = "couple-love-pings-v1"
   const val GEOFENCE_ALERT_CHANNEL_ID = "partner-geofence-alerts-v1"
   private const val BEDTIME_NOTIFICATION_ID = 94021
   private const val WAKEUP_NOTIFICATION_ID = 94022
+  private const val LOVE_PING_NOTIFICATION_ID = 94023
   private const val GENERAL_NOTIFICATION_BASE_ID = 94100
   private const val LOVE_PING_NOTIFICATION_BASE_ID = 94200
   private const val GEOFENCE_NOTIFICATION_BASE_ID = 94300
@@ -40,6 +42,19 @@ object BedtimeAlarmHelper {
   private val ALARM_VIBRATION_AMPLITUDES = intArrayOf(0, 255, 0, 255, 0, 255, 0)
   private val HEARTBEAT_VIBRATION = longArrayOf(0, 70, 90, 120)
 
+  private val LOVE_PING_SOUND_KEYS = setOf(
+    "ping_cho_can_cai",
+    "ping_cuc_dang",
+    "ping_cuc_kit_thui",
+    "ping_dang_lam_gi",
+    "ping_e_thuong_a",
+    "ping_moaz_ly",
+    "ping_moaz_huy",
+    "ping_hun_cai_nho",
+    "ping_nho_cuc_kit",
+    "ping_nho_hon_thuong"
+  )
+
   private val mainHandler = Handler(Looper.getMainLooper())
   private val seenLock = Any()
   private val seenNotificationIds = LinkedHashSet<String>()
@@ -47,21 +62,59 @@ object BedtimeAlarmHelper {
   private var activeVibrator: Vibrator? = null
   private var autoStopRunnable: Runnable? = null
 
-  private fun normalizeSoundKey(soundKey: String?): String =
-    if (soundKey == "thuc_day") "thuc_day" else "di_ngu"
-
-  private fun channelIdFor(soundKey: String?): String =
-    if (normalizeSoundKey(soundKey) == "thuc_day") WAKEUP_ALARM_CHANNEL_ID else BEDTIME_ALARM_CHANNEL_ID
-
-  private fun channelNameFor(soundKey: String?): String =
-    if (normalizeSoundKey(soundKey) == "thuc_day") {
-      "Gọi dậy (Chuông to & Rung)"
-    } else {
-      "Nhắc nhở đi ngủ (Chuông to & Rung)"
+  fun resolveLovePingSoundKey(body: String?): String {
+    val normalized = body?.trim()?.lowercase() ?: ""
+    return when {
+      normalized.contains("cho cắn cái") -> "ping_cho_can_cai"
+      normalized.contains("cục dàng") -> "ping_cuc_dang"
+      normalized.contains("cục kít thúi") -> "ping_cuc_kit_thui"
+      normalized.contains("đang làm gì") -> "ping_dang_lam_gi"
+      normalized.contains("em thương anh") -> "ping_e_thuong_a"
+      normalized.contains("congchuaa") || normalized.contains("moaz (ly)") -> "ping_moaz_ly"
+      normalized.contains("nô tài") || normalized.contains("moaz (huy)") -> "ping_moaz_huy"
+      normalized.contains("hun cái") -> "ping_hun_cai_nho"
+      normalized.contains("nhớ cục kít") -> "ping_nho_cuc_kit"
+      normalized.contains("nhớ hòn thựn") || normalized.contains("hòn thương") -> "ping_nho_hon_thuong"
+      else -> "ping_nho_cuc_kit"
     }
+  }
 
-  private fun notificationIdFor(soundKey: String?): Int =
-    if (normalizeSoundKey(soundKey) == "thuc_day") WAKEUP_NOTIFICATION_ID else BEDTIME_NOTIFICATION_ID
+  private fun normalizeSoundKey(soundKey: String?): String {
+    if (soundKey == "thuc_day" || soundKey == "di_ngu") {
+      return soundKey
+    }
+    if (soundKey != null && soundKey in LOVE_PING_SOUND_KEYS) {
+      return soundKey
+    }
+    return "di_ngu"
+  }
+
+  private fun channelIdFor(soundKey: String?): String {
+    val key = normalizeSoundKey(soundKey)
+    return when {
+      key == "thuc_day" -> WAKEUP_ALARM_CHANNEL_ID
+      key in LOVE_PING_SOUND_KEYS -> LOVE_PING_ALARM_CHANNEL_ID
+      else -> BEDTIME_ALARM_CHANNEL_ID
+    }
+  }
+
+  private fun channelNameFor(soundKey: String?): String {
+    val key = normalizeSoundKey(soundKey)
+    return when {
+      key == "thuc_day" -> "Gọi dậy (Chuông to & Rung)"
+      key in LOVE_PING_SOUND_KEYS -> "Nhắn iu 1 chạm (Voice & Rung)"
+      else -> "Nhắc nhở đi ngủ (Chuông to & Rung)"
+    }
+  }
+
+  private fun notificationIdFor(soundKey: String?): Int {
+    val key = normalizeSoundKey(soundKey)
+    return when {
+      key == "thuc_day" -> WAKEUP_NOTIFICATION_ID
+      key in LOVE_PING_SOUND_KEYS -> LOVE_PING_NOTIFICATION_ID
+      else -> BEDTIME_NOTIFICATION_ID
+    }
+  }
 
   private fun alarmAudioAttributes(): AudioAttributes =
     AudioAttributes.Builder()
@@ -388,6 +441,7 @@ object BedtimeAlarmHelper {
         val manager = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(BEDTIME_NOTIFICATION_ID)
         manager?.cancel(WAKEUP_NOTIFICATION_ID)
+        manager?.cancel(LOVE_PING_NOTIFICATION_ID)
       } catch (_: Exception) {
         // Ignore notification cancel exceptions
       }

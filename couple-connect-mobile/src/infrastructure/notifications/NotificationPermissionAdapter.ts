@@ -27,7 +27,10 @@ export const HEARTBEAT_VIBRATION_PATTERN = [0, 70, 90, 120];
 let handlerConfigured = false;
 const readyChannels = new Set<string>();
 
-function resolveAlarmSpec(kind: PartnerAlarmKind): {
+function resolveAlarmSpec(
+  kind: PartnerAlarmKind,
+  soundKeyOverride?: string,
+): {
   channelId: string;
   channelName: string;
   soundFile: string;
@@ -41,6 +44,16 @@ function resolveAlarmSpec(kind: PartnerAlarmKind): {
       soundFile: WAKEUP_SOUND_FILE,
       soundKey: 'thuc_day',
       defaultDurationMs: 45_000,
+    };
+  }
+  if (kind === 'LOVE_PING') {
+    const key = (soundKeyOverride || 'ping_nho_cuc_kit') as AlarmSoundKey;
+    return {
+      channelId: 'love-ping-voice-v1',
+      channelName: 'Nhắn iu 1 chạm (Voice & Rung)',
+      soundFile: `${key}.m4a`,
+      soundKey: key,
+      defaultDurationMs: 20_000,
     };
   }
   return {
@@ -217,9 +230,10 @@ export class NotificationPermissionAdapter {
     kind: PartnerAlarmKind = 'BEDTIME',
     durationMs?: number,
     notificationId?: string,
+    soundKeyOverride?: string,
   ): Promise<void> {
     ensureNotificationHandler();
-    const spec = resolveAlarmSpec(kind);
+    const spec = resolveAlarmSpec(kind, soundKeyOverride);
     const effectiveDurationMs = durationMs ?? spec.defaultDurationMs;
 
     if (Platform.OS === 'android' && notificationId) {

@@ -727,8 +727,16 @@ export class NotificationRepositoryImpl implements NotificationRepository {
     body: string,
     kind: PartnerAlarmKind = 'BEDTIME',
     notificationId?: string,
+    soundKey?: string,
   ) {
-    await this.notificationPerm?.triggerBedtimeAlarm(title, body, kind, undefined, notificationId);
+    await this.notificationPerm?.triggerBedtimeAlarm(
+      title,
+      body,
+      kind,
+      undefined,
+      notificationId,
+      soundKey,
+    );
   }
 
   async stopBedtimeAlarm() {

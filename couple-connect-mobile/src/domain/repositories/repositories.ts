@@ -134,6 +134,7 @@ export interface NotificationRepository {
     body: string,
     kind?: PartnerAlarmKind,
     notificationId?: string,
+    soundKey?: string,
   ): Promise<void>;
   stopBedtimeAlarm(): Promise<void>;
   startBackgroundAlertListener(): Promise<boolean>;
