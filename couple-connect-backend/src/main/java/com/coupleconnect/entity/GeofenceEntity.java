@@ -1,6 +1,9 @@
 package com.coupleconnect.entity;
 
 import com.coupleconnect.common.BaseAuditableEntity;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -28,6 +31,10 @@ public class GeofenceEntity extends BaseAuditableEntity {
     private boolean notifyOnExit = true;
 
     private boolean active = true;
+
+    private Map<String, Boolean> memberInside = new HashMap<>();
+
+    private Map<String, Instant> lastTransitionAt = new HashMap<>();
 
     public UUID getId() {
         return id;
@@ -95,5 +102,27 @@ public class GeofenceEntity extends BaseAuditableEntity {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public Map<String, Boolean> getMemberInside() {
+        if (memberInside == null) {
+            memberInside = new HashMap<>();
+        }
+        return memberInside;
+    }
+
+    public void setMemberInside(Map<String, Boolean> memberInside) {
+        this.memberInside = memberInside != null ? memberInside : new HashMap<>();
+    }
+
+    public Map<String, Instant> getLastTransitionAt() {
+        if (lastTransitionAt == null) {
+            lastTransitionAt = new HashMap<>();
+        }
+        return lastTransitionAt;
+    }
+
+    public void setLastTransitionAt(Map<String, Instant> lastTransitionAt) {
+        this.lastTransitionAt = lastTransitionAt != null ? lastTransitionAt : new HashMap<>();
     }
 }

@@ -3,6 +3,7 @@ package com.coupleconnect.entity;
 import com.coupleconnect.common.BaseAuditableEntity;
 import com.coupleconnect.common.CoupleStatus;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.annotation.Id;
@@ -31,6 +32,8 @@ public class CouplePairEntity extends BaseAuditableEntity {
     private CoupleStatus status = CoupleStatus.ACTIVE;
 
     private Instant pairedAt;
+
+    private LocalDate relationshipStartedAt;
 
     private Instant disconnectedAt;
 
@@ -93,6 +96,14 @@ public class CouplePairEntity extends BaseAuditableEntity {
 
     public void setPairedAt(Instant pairedAt) {
         this.pairedAt = pairedAt;
+    }
+
+    public LocalDate getRelationshipStartedAt() {
+        return relationshipStartedAt;
+    }
+
+    public void setRelationshipStartedAt(LocalDate relationshipStartedAt) {
+        this.relationshipStartedAt = relationshipStartedAt;
     }
 
     public Instant getDisconnectedAt() {

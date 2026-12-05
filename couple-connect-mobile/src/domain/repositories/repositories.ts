@@ -1,5 +1,7 @@
 import {
+  ApkDownloadProgress,
   AppUsageItem,
+  AppVersionRelease,
   AuthSession,
   BatchSyncAck,
   CoupleActivityComparison,
@@ -9,6 +11,7 @@ import {
   CreateGeofenceInput,
   DailyScreenTime,
   Geofence,
+  InstalledAppVersion,
   LatestLocations,
   LocalOsPermissionsSnapshot,
   LocationHistory,
@@ -18,6 +21,7 @@ import {
   NotificationPage,
   NotificationPreferences,
   PartnerAlarmKind,
+  PartnerBatteryStatus,
   PeriodScreenTime,
   PrivacySettings,
   RegisteredDevice,
@@ -48,6 +52,7 @@ export interface CoupleRepository {
   acceptInvitation(inviteCode: string): Promise<CouplePair>;
   rejectInvitation(invitationId: string): Promise<void>;
   getMyCouple(): Promise<CouplePair | null>;
+  updateAnniversary(relationshipStartedAt: string): Promise<CouplePair>;
   disconnect(): Promise<void>;
 }
 
@@ -80,8 +85,14 @@ export interface LocationRepository {
     onPartnerLocation: (point: LocationPoint) => void,
     onStatusChange?: (connected: boolean) => void,
     onPartnerNotification?: (item: NotificationItem) => void,
+    onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
   ): Promise<() => void>;
+  syncDeviceTelemetry(input?: {
+    batteryPercent: number | null;
+    batteryCharging: boolean | null;
+  }): Promise<PartnerBatteryStatus | null>;
   syncBackgroundTracking(deviceId: string, enabled: boolean): Promise<boolean>;
+  syncGeofencesToOs(geofences: Geofence[], onGeofenceWake?: () => Promise<void>): Promise<void>;
   flushPendingQueue(): Promise<BatchSyncAck>;
   getPendingQueueCount(): Promise<number>;
   listGeofences(): Promise<Geofence[]>;
@@ -114,7 +125,10 @@ export interface NotificationRepository {
   updatePreferences(prefs: NotificationPreferences): Promise<NotificationPreferences>;
   sendBedtimeNudge(message?: string): Promise<NotificationItem>;
   sendWakeUpCall(message?: string): Promise<NotificationItem>;
+  sendLovePing(message: string): Promise<NotificationItem>;
   presentLocalAlert(title: string, body: string): Promise<void>;
+  triggerGentleLovePing(title: string, body: string, notificationId?: string): Promise<void>;
+  showGeofenceAlert(title: string, body: string, notificationId?: string): Promise<void>;
   triggerBedtimeAlarm(
     title: string,
     body: string,
@@ -124,4 +138,15 @@ export interface NotificationRepository {
   stopBedtimeAlarm(): Promise<void>;
   startBackgroundAlertListener(): Promise<boolean>;
   stopBackgroundAlertListener(): Promise<void>;
+  syncPushToken(): Promise<void>;
+  clearPushToken(): Promise<void>;
+  subscribeFcmNotifications(onNotification: (item: NotificationItem) => void): () => void;
+}
+
+export interface AppUpdateRepository {
+  getInstalledVersion(): Promise<InstalledAppVersion>;
+  fetchLatestRelease(): Promise<AppVersionRelease>;
+  startDownload(apkUrl: string): Promise<boolean>;
+  getDownloadProgress(): Promise<ApkDownloadProgress>;
+  installDownloadedApk(): Promise<'STARTED' | 'PERMISSION_REQUIRED' | 'FAILED'>;
 }

@@ -3,8 +3,13 @@ package expo.modules.screentime
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.os.BatteryManager
+import com.google.firebase.messaging.FirebaseMessaging
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -12,6 +17,18 @@ class ScreenTimeModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("ScreenTimeModule")
+
+    Events("onFcmPartnerNotification")
+
+    OnCreate {
+      CoupleConnectFirebaseMessagingService.setForegroundListener { payload ->
+        try {
+          sendEvent("onFcmPartnerNotification", payload)
+        } catch (_: Exception) {
+          // Module tearing down
+        }
+      }
+    }
 
     AsyncFunction("hasUsageAccessPermission") {
       val context = appContext.reactContext ?: return@AsyncFunction false
@@ -88,7 +105,105 @@ class ScreenTimeModule : Module() {
       BedtimeAlarmHelper.markNotificationSeenIfNew(notificationId)
     }
 
+    AsyncFunction("getFcmToken") { promise: Promise ->
+      val context = appContext.reactContext
+      try {
+        val messaging = FirebaseMessaging.getInstance()
+        messaging.token.addOnCompleteListener { task ->
+          if (task.isSuccessful && !task.result.isNullOrBlank()) {
+            val token = task.result
+            if (context != null) {
+              CoupleConnectFirebaseMessagingService.saveLatestToken(context, token)
+            }
+            promise.resolve(token)
+          } else {
+            promise.resolve(context?.let { CoupleConnectFirebaseMessagingService.getStoredToken(it) })
+          }
+        }
+      } catch (_: Exception) {
+        promise.resolve(context?.let { CoupleConnectFirebaseMessagingService.getStoredToken(it) })
+      }
+    }
+
+    AsyncFunction("syncFcmAuthContext") {
+      apiBaseUrl: String,
+      accessToken: String,
+      installationId: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      CoupleConnectFirebaseMessagingService.syncAuthContext(
+        context,
+        apiBaseUrl,
+        accessToken,
+        installationId
+      )
+    }
+
+    AsyncFunction("clearFcmAuthContext") {
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      CoupleConnectFirebaseMessagingService.clearAuthContext(context)
+    }
+
+    AsyncFunction("getInstalledAppVersion") {
+      val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+        "versionName" to "0.2.0",
+        "versionCode" to 2
+      )
+      ApkUpdateHelper.getInstalledAppVersion(context)
+    }
+
+    AsyncFunction("canInstallUnknownApps") {
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      ApkUpdateHelper.canInstallUnknownApps(context)
+    }
+
+    AsyncFunction("openUnknownAppSourcesSettings") {
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      ApkUpdateHelper.openUnknownAppSourcesSettings(context)
+    }
+
+    AsyncFunction("startApkDownload") { apkUrl: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      ApkUpdateHelper.startApkDownload(context, apkUrl)
+    }
+
+    AsyncFunction("getApkDownloadProgress") {
+      ApkUpdateHelper.getDownloadProgress()
+    }
+
+    AsyncFunction("installDownloadedApk") {
+      val context = appContext.reactContext ?: return@AsyncFunction "FAILED"
+      ApkUpdateHelper.installDownloadedApk(context)
+    }
+
+    AsyncFunction("getBatteryStatus") {
+      val context = appContext.reactContext
+        ?: return@AsyncFunction mapOf("batteryPercent" to null, "batteryCharging" to null)
+      val batteryIntent = context.registerReceiver(
+        null,
+        IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+      )
+      val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+      val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+      val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+      val percent = if (level >= 0 && scale > 0) {
+        ((level * 100.0) / scale).toInt().coerceIn(0, 100)
+      } else {
+        null
+      }
+      val charging = if (status >= 0) {
+        status == BatteryManager.BATTERY_STATUS_CHARGING ||
+          status == BatteryManager.BATTERY_STATUS_FULL
+      } else {
+        null
+      }
+      mapOf(
+        "batteryPercent" to percent,
+        "batteryCharging" to charging
+      )
+    }
+
     OnDestroy {
+      CoupleConnectFirebaseMessagingService.setForegroundListener(null)
       BedtimeAlarmHelper.stopAlarm(appContext.reactContext)
     }
 

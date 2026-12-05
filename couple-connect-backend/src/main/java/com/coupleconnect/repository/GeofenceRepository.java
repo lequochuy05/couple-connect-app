@@ -8,6 +8,8 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 
 public interface GeofenceRepository extends MongoRepository<GeofenceEntity, UUID> {
     List<GeofenceEntity> findByUserIdAndActiveTrueOrderByCreatedAtDesc(UUID userId);
+    List<GeofenceEntity> findByUserIdInAndActiveTrueOrderByCreatedAtDesc(List<UUID> userIds);
     Optional<GeofenceEntity> findByIdAndUserId(UUID id, UUID userId);
+    Optional<GeofenceEntity> findByIdAndUserIdIn(UUID id, List<UUID> userIds);
     long deleteByUserId(UUID userId);
 }

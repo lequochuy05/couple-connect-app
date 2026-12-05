@@ -1,4 +1,9 @@
-import { LocationPoint, LocationSource, NotificationItem } from '@/domain/entities/models';
+import {
+  LocationPoint,
+  LocationSource,
+  NotificationItem,
+  PartnerBatteryStatus,
+} from '@/domain/entities/models';
 import { getAppEnvironment } from '@/shared/config/env';
 
 interface PartnerLocationEvent {
@@ -19,11 +24,17 @@ interface PartnerLocationEvent {
     read: boolean;
     createdAt: string;
   };
+  battery?: {
+    batteryPercent?: number | null;
+    batteryCharging?: boolean | null;
+    updatedAt?: string | null;
+  };
 }
 
 export interface RealtimeLocationCallbacks {
   onPartnerLocation: (point: LocationPoint) => void;
   onPartnerNotification?: (notification: NotificationItem) => void;
+  onPartnerBattery?: (battery: PartnerBatteryStatus) => void;
   onConnectionChange?: (connected: boolean) => void;
 }
 
@@ -78,6 +89,29 @@ export function parsePartnerNotificationMessage(raw: string): NotificationItem |
       body: n.body,
       read: Boolean(n.read),
       createdAt: n.createdAt ?? new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function parsePartnerBatteryMessage(raw: string): PartnerBatteryStatus | null {
+  if (!raw || raw === 'PONG') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as PartnerLocationEvent;
+    if (parsed.type !== 'PARTNER_BATTERY_UPDATE' || !parsed.battery) {
+      return null;
+    }
+    const b = parsed.battery;
+    if (typeof b.batteryPercent !== 'number') {
+      return null;
+    }
+    return {
+      batteryPercent: b.batteryPercent,
+      batteryCharging: typeof b.batteryCharging === 'boolean' ? b.batteryCharging : null,
+      updatedAt: b.updatedAt ?? new Date().toISOString(),
     };
   } catch {
     return null;
@@ -141,6 +175,11 @@ export class RealtimeLocationClient {
         const notification = parsePartnerNotificationMessage(event.data);
         if (notification) {
           callbacks.onPartnerNotification?.(notification);
+          return;
+        }
+        const battery = parsePartnerBatteryMessage(event.data);
+        if (battery) {
+          callbacks.onPartnerBattery?.(battery);
         }
       };
 

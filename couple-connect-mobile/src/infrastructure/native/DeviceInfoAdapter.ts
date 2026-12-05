@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import { getBatteryStatus } from '@modules/screen-time';
 import { SecureTokenStorage } from '@/infrastructure/native/SecureTokenStorage';
 
 export interface DeviceDescriptor {
@@ -12,8 +13,20 @@ export interface DeviceDescriptor {
   timezone: string;
 }
 
+export interface LocalBatteryStatus {
+  batteryPercent: number | null;
+  batteryCharging: boolean | null;
+}
+
 export class DeviceInfoAdapter {
   constructor(private readonly tokenStorage: SecureTokenStorage) {}
+
+  async getBatteryStatus(): Promise<LocalBatteryStatus> {
+    if (Platform.OS !== 'android') {
+      return { batteryPercent: null, batteryCharging: null };
+    }
+    return getBatteryStatus();
+  }
 
   async getDeviceDescriptor(): Promise<DeviceDescriptor> {
     const installationId = await this.tokenStorage.getOrCreateInstallationId();

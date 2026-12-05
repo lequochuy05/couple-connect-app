@@ -33,6 +33,7 @@ import {
   formatTimeLocal,
   todayLocalDateIso,
 } from '@/domain/value-objects/NighttimeStats';
+import { formatPartnerBatteryLabel } from '@/domain/value-objects/CoupleAnniversary';
 import {
   calculateDistanceMeters,
   classifyMotionState,
@@ -64,6 +65,7 @@ export function MapScreen() {
   const { mapHeight } = useResponsiveLayout();
   const [selectedDate, setSelectedDate] = useState(todayLocalDateIso());
   const [historyTarget, setHistoryTarget] = useState<'PARTNER' | 'SELF'>('PARTNER');
+  const [fenceTarget, setFenceTarget] = useState<'SELF' | 'PARTNER'>('SELF');
   const [fenceLabel, setFenceLabel] = useState('');
   const [fenceRadius, setFenceRadius] = useState('150');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -110,6 +112,7 @@ export function MapScreen() {
   const partnerLoc = latest?.partnerLocation;
   const focusLoc = partnerLoc ?? selfLoc;
   const selfMotion = classifyMotionState(selfLoc?.speedMps ?? null);
+  const partnerBatteryUi = formatPartnerBatteryLabel(latest?.partnerBattery);
 
   const handleCaptureLocation = async () => {
     setStatusMsg(null);
@@ -123,8 +126,13 @@ export function MapScreen() {
 
   const handleCreateGeofence = async () => {
     setStatusMsg(null);
-    if (!selfLoc) {
-      setStatusMsg('Hãy bấm "Cập nhật vị trí ngay" để lấy tọa độ tạo vùng an toàn.');
+    const chosenLoc = fenceTarget === 'PARTNER' ? partnerLoc : selfLoc;
+    if (!chosenLoc) {
+      setStatusMsg(
+        fenceTarget === 'PARTNER'
+          ? `Chưa có vị trí gần đây của ${partnerName ?? 'người yêu'} để tạo vùng.`
+          : 'Hãy bấm "Cập nhật vị trí ngay" để lấy tọa độ tạo vùng an toàn.',
+      );
       return;
     }
     if (!fenceLabel.trim()) {
@@ -134,14 +142,18 @@ export function MapScreen() {
     try {
       await createGeofence.mutateAsync({
         label: fenceLabel,
-        latitude: selfLoc.latitude,
-        longitude: selfLoc.longitude,
+        latitude: chosenLoc.latitude,
+        longitude: chosenLoc.longitude,
         radiusMeters: Number.parseFloat(fenceRadius) || 150,
         notifyOnEnter: true,
         notifyOnExit: true,
       });
       setFenceLabel('');
-      setStatusMsg('Đã thêm vùng an toàn tại vị trí hiện tại.');
+      setStatusMsg(
+        fenceTarget === 'PARTNER'
+          ? `Đã thêm vùng an toàn tại vị trí của ${partnerName ?? 'người yêu'}.`
+          : 'Đã thêm vùng an toàn tại vị trí của bạn.',
+      );
     } catch (err) {
       setStatusMsg(toUserMessage(err));
     }
@@ -192,6 +204,18 @@ export function MapScreen() {
                 <View className="flex-row flex-wrap items-center gap-1.5">
                   {isRealtimeConnected ? <Badge label="Realtime" tone="success" /> : null}
                   {isTracking ? <Badge label="Theo dõi trực tiếp" tone="blush" /> : null}
+                  {partnerBatteryUi ? (
+                    <Badge
+                      label={partnerBatteryUi.label}
+                      tone={
+                        partnerBatteryUi.isLow
+                          ? 'danger'
+                          : partnerBatteryUi.isCharging
+                            ? 'success'
+                            : 'neutral'
+                      }
+                    />
+                  ) : null}
                   {latest ? <TelemetryBadge status={latest.partnerStatus} /> : null}
                 </View>
               </View>
@@ -460,8 +484,41 @@ export function MapScreen() {
             })}
           </View>
 
+          {/* Target Location Selector */}
+          <View className="mb-3 flex-row rounded-2xl border border-borderStrong bg-surface p-1">
+            {(
+              [
+                { key: 'SELF', label: 'Vị trí của bạn' },
+                { key: 'PARTNER', label: `Vị trí ${partnerName ?? 'người yêu'}` },
+              ] as const
+            ).map((opt) => {
+              const active = fenceTarget === opt.key;
+              return (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => setFenceTarget(opt.key)}
+                  className={`flex-1 items-center rounded-xl py-2 ${
+                    active ? 'bg-primary' : 'bg-transparent'
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-semibold ${
+                      active ? 'text-white' : 'text-foreground'
+                    }`}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
           <PrimaryButton
-            label="Tạo vùng tại vị trí hiện tại"
+            label={
+              fenceTarget === 'PARTNER'
+                ? `Tạo vùng tại chỗ ${partnerName ?? 'người yêu'}`
+                : 'Tạo vùng tại vị trí hiện tại'
+            }
             onPress={handleCreateGeofence}
             loading={createGeofence.isPending}
           />

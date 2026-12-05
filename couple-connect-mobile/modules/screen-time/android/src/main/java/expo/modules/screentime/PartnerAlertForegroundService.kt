@@ -435,31 +435,54 @@ class PartnerAlertForegroundService : Service() {
   }
 
   private fun dispatchAlertIfNeeded(id: String, type: String, title: String, body: String) {
-    if (type != "BEDTIME_REMINDER" && type != "WAKEUP_CALL") {
-      return
-    }
     if (BedtimeAlarmHelper.isUserActivelyViewingApp(applicationContext)) {
       return
     }
-    val isWakeUp = type == "WAKEUP_CALL"
-    val soundKey = if (isWakeUp) "thuc_day" else "di_ngu"
-    val durationMs = if (isWakeUp) 45_000L else 30_000L
-    val safeTitle = title.ifBlank {
-      if (isWakeUp) "Gọi dậy từ người thương ☀️" else "Nhắc đi ngủ từ người thương 🌙"
-    }
-    val safeBody = body.ifBlank {
-      if (isWakeUp) "Dậy thôi nào! Trễ giờ rồi đó ☀️" else "Khuya rồi, tắt điện thoại nghỉ ngơi sớm nha! 🌙"
-    }
+    when (type) {
+      "BEDTIME_REMINDER", "WAKEUP_CALL" -> {
+        val isWakeUp = type == "WAKEUP_CALL"
+        val soundKey = if (isWakeUp) "thuc_day" else "di_ngu"
+        val durationMs = if (isWakeUp) 45_000L else 30_000L
+        val safeTitle = title.ifBlank {
+          if (isWakeUp) "Gọi dậy từ người thương ☀️" else "Nhắc đi ngủ từ người thương 🌙"
+        }
+        val safeBody = body.ifBlank {
+          if (isWakeUp) "Dậy thôi nào! Trễ giờ rồi đó ☀️" else "Khuya rồi, tắt điện thoại nghỉ ngơi sớm nha! 🌙"
+        }
 
-    BedtimeAlarmHelper.triggerBackgroundOrLockscreenAlarm(
-      context = applicationContext,
-      notificationId = id.ifBlank { null },
-      type = type,
-      title = safeTitle,
-      body = safeBody,
-      durationMs = durationMs,
-      soundKey = soundKey
-    )
+        BedtimeAlarmHelper.triggerBackgroundOrLockscreenAlarm(
+          context = applicationContext,
+          notificationId = id.ifBlank { null },
+          type = type,
+          title = safeTitle,
+          body = safeBody,
+          durationMs = durationMs,
+          soundKey = soundKey
+        )
+      }
+
+      "LOVE_PING" -> {
+        val safeTitle = title.ifBlank { "Nhắn nhẹ từ người thương 💕" }
+        val safeBody = body.ifBlank { "Nhớ bạn 💕" }
+        BedtimeAlarmHelper.triggerGentleLovePing(
+          context = applicationContext,
+          notificationId = id.ifBlank { null },
+          title = safeTitle,
+          body = safeBody
+        )
+      }
+
+      "GEOFENCE_ENTER", "GEOFENCE_EXIT" -> {
+        val safeTitle = title.ifBlank { "Cập nhật Vùng an toàn 📍" }
+        val safeBody = body.ifBlank { safeTitle }
+        BedtimeAlarmHelper.showGeofenceHeadsUpNotification(
+          context = applicationContext,
+          notificationId = id.ifBlank { null },
+          title = safeTitle,
+          body = safeBody
+        )
+      }
+    }
   }
 
   private fun refreshTokensSync(): Boolean {
@@ -538,7 +561,13 @@ class PartnerAlertForegroundService : Service() {
       val item = items.optJSONObject(i) ?: continue
       if (item.optBoolean("read", true)) continue
       val type = item.optString("type", "")
-      if (type != "BEDTIME_REMINDER" && type != "WAKEUP_CALL") continue
+      if (
+        type != "BEDTIME_REMINDER" &&
+        type != "WAKEUP_CALL" &&
+        type != "LOVE_PING" &&
+        type != "GEOFENCE_ENTER" &&
+        type != "GEOFENCE_EXIT"
+      ) continue
       val createdAt = item.optString("createdAt", "")
       val createdMs = runCatching { Instant.parse(createdAt).toEpochMilli() }.getOrNull() ?: continue
       if (createdMs < cutoffMs) continue

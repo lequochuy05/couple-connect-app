@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Lock, Shield, Sliders, UserCog } from 'lucide-react-native';
+import { DownloadCloud, Lock, Shield, Sliders, UserCog } from 'lucide-react-native';
 import { ResponsiveScreen } from '@/presentation/layouts/ResponsiveScreen';
 import {
   Badge,
@@ -19,6 +19,7 @@ import { getAppContainer } from '@/di/container';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   queryKeys,
+  useAppUpdateCheck,
   useAuthMutations,
   useCoupleQuery,
   useFontScaleSetting,
@@ -49,6 +50,14 @@ export function PrivacySettingsScreen() {
 
   const [deletePassword, setDeletePassword] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [updateCheckHint, setUpdateCheckHint] = useState<string | null>(null);
+  const {
+    installedVersion,
+    lastCheck,
+    isChecking: isCheckingUpdate,
+    checkForUpdateNow,
+    openUpdateModal,
+  } = useAppUpdateCheck();
 
   const settings = settingsQuery.data;
   const activeDeviceId = settings?.deviceId ?? deviceId;
@@ -301,6 +310,49 @@ export function PrivacySettingsScreen() {
             <SecondaryButton
               label="Tối ưu pin nền Android"
               onPress={() => getAppContainer().privacyUseCases.openBatteryOptimizationSettings()}
+            />
+          </View>
+        </Card>
+
+        {/* App version & self-update */}
+        <Card>
+          <SectionHeader
+            title="Phiên bản & Cập nhật APK"
+            subtitle={`Đang cài: v${installedVersion.versionName} (build ${installedVersion.versionCode})`}
+            rightAction={
+              lastCheck?.updateAvailable ? (
+                <Badge label={`Có v${lastCheck.latest.latestVersionName}`} tone="blush" />
+              ) : (
+                <DownloadCloud size={18} color={BLUSH_COLORS.primary} />
+              )
+            }
+          />
+          {updateCheckHint ? (
+            <Text className="mb-3 text-xs leading-5 text-primary-softText">{updateCheckHint}</Text>
+          ) : null}
+          <View className="gap-2">
+            {lastCheck?.updateAvailable && lastCheck.latest.apkUrl ? (
+              <PrimaryButton
+                label={`Cập nhật lên v${lastCheck.latest.latestVersionName} ngay`}
+                onPress={openUpdateModal}
+              />
+            ) : null}
+            <SecondaryButton
+              label={isCheckingUpdate ? 'Đang kiểm tra bản mới...' : 'Kiểm tra bản APK mới'}
+              disabled={isCheckingUpdate}
+              onPress={async () => {
+                setUpdateCheckHint(null);
+                const result = await checkForUpdateNow(true);
+                if (!result) {
+                  setUpdateCheckHint('Chưa kiểm tra được bản mới lúc này. Hãy thử lại sau ít phút.');
+                } else if (!result.updateAvailable) {
+                  setUpdateCheckHint(
+                    result.latest.apkUrl
+                      ? `Bạn đang dùng bản mới nhất (v${result.current.versionName}).`
+                      : `Đang chạy v${result.current.versionName}. Chưa có bản phát hành mới hơn trên máy chủ.`,
+                  );
+                }
+              }}
             />
           </View>
         </Card>

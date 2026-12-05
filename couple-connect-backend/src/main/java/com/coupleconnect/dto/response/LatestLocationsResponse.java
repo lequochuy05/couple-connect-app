@@ -7,6 +7,7 @@ public record LatestLocationsResponse(
         LocationPointResponse selfLocation,
         TelemetryStatus partnerStatus,
         LocationPointResponse partnerLocation,
-        Double distanceMeters
+        Double distanceMeters,
+        PartnerBatteryStatusResponse partnerBattery
 ) {
 }

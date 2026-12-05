@@ -45,11 +45,17 @@ export interface CapturedLocationSample {
 }
 
 export type LocationSampleListener = (samples: CapturedLocationSample[]) => Promise<void>;
+export type GeofenceWakeListener = () => Promise<void>;
 
 let registeredListener: LocationSampleListener | null = null;
+let registeredGeofenceListener: GeofenceWakeListener | null = null;
 
 export function setBackgroundLocationListener(listener: LocationSampleListener | null): void {
   registeredListener = listener;
+}
+
+export function setGeofenceWakeListener(listener: GeofenceWakeListener | null): void {
+  registeredGeofenceListener = listener;
 }
 
 if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK)) {
@@ -72,6 +78,21 @@ if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK)) {
       source: 'BACKGROUND_FGS',
     }));
     await registeredListener(samples);
+  });
+}
+
+if (!TaskManager.isTaskDefined(GEOFENCE_TASK)) {
+  TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }) => {
+    if (error || !data || !registeredGeofenceListener) {
+      return;
+    }
+    const payload = data as { eventType?: Location.GeofencingEventType };
+    if (
+      payload.eventType === Location.GeofencingEventType.Enter ||
+      payload.eventType === Location.GeofencingEventType.Exit
+    ) {
+      await registeredGeofenceListener().catch(() => {});
+    }
   });
 }
 

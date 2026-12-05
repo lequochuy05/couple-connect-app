@@ -4,10 +4,12 @@ import { BarChart3, Heart, MapPin, MoonStar, Settings } from 'lucide-react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BLUSH_COLORS } from '@/presentation/theme/colors';
 import { BedtimeNudgeModal } from '@/presentation/components/modals/BedtimeNudgeModal';
+import { LovePingBanner } from '@/presentation/components/modals/LovePingBanner';
 import {
   useAutoScreenTimeSync,
   useBackgroundLocationSync,
   useFirstLaunchLocationPrompt,
+  useGeofenceOsSync,
   useRealtimeBridge,
 } from '@/presentation/hooks/useCoupleConnect';
 import { useSessionStore } from '@/presentation/stores/useSessionStore';
@@ -17,6 +19,7 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   useFirstLaunchLocationPrompt();
   useBackgroundLocationSync();
+  useGeofenceOsSync();
   useAutoScreenTimeSync();
   useRealtimeBridge();
   if (isHydrated && !isAuthenticated) {
@@ -28,6 +31,7 @@ export default function TabsLayout() {
   return (
     <>
       <BedtimeNudgeModal />
+      <LovePingBanner />
       <Tabs
       screenOptions={{
         headerShown: false,

@@ -1,6 +1,7 @@
 import { HttpClient } from '@/infrastructure/api/HttpClient';
 import {
   AppUsageItem,
+  AppVersionRelease,
   AuthSession,
   BatchSyncAck,
   CoupleActivityComparison,
@@ -17,6 +18,7 @@ import {
   NotificationItem,
   NotificationPage,
   NotificationPreferences,
+  PartnerBatteryStatus,
   PeriodScreenTime,
   PrivacySettings,
   RegisteredDevice,
@@ -35,6 +37,7 @@ export interface LocationSamplePayload {
   altitudeMeters: number | null;
   speedMps: number | null;
   batteryPercent: number | null;
+  batteryCharging?: boolean | null;
   source: LocationSource;
   recordedAt: string;
 }
@@ -109,6 +112,34 @@ export class CoupleConnectApiClient {
     return data;
   }
 
+  async updateDeviceFcmToken(body: {
+    installationId: string;
+    fcmToken: string | null;
+  }): Promise<RegisteredDevice> {
+    const { data } = await this.http.put<RegisteredDevice>('/api/v1/devices/fcm-token', body);
+    return data;
+  }
+
+  async clearDeviceFcmToken(installationId: string): Promise<void> {
+    await this.http.delete('/api/v1/devices/fcm-token', {
+      params: { installationId },
+    });
+  }
+
+  async updateDeviceTelemetry(body: {
+    installationId: string;
+    batteryPercent: number | null;
+    batteryCharging: boolean | null;
+  }): Promise<PartnerBatteryStatus> {
+    const { data } = await this.http.put<PartnerBatteryStatus>('/api/v1/devices/telemetry', body);
+    return data;
+  }
+
+  async getLatestAppVersion(): Promise<AppVersionRelease> {
+    const { data } = await this.http.get<AppVersionRelease>('/api/v1/app/version');
+    return data;
+  }
+
   async createInvitation(targetEmail?: string): Promise<CoupleInvitation> {
     const { data } = await this.http.post<CoupleInvitation>(
       '/api/v1/couples/invitations',
@@ -133,6 +164,13 @@ export class CoupleConnectApiClient {
 
   async getMyCouple(): Promise<CouplePair> {
     const { data } = await this.http.get<CouplePair>('/api/v1/couples/me');
+    return data;
+  }
+
+  async updateRelationshipAnniversary(relationshipStartedAt: string): Promise<CouplePair> {
+    const { data } = await this.http.put<CouplePair>('/api/v1/couples/me/anniversary', {
+      relationshipStartedAt,
+    });
     return data;
   }
 
@@ -271,6 +309,13 @@ export class CoupleConnectApiClient {
   async sendWakeUpCall(message?: string): Promise<NotificationItem> {
     const { data } = await this.http.post<NotificationItem>('/api/v1/notifications/wakeup-call', {
       message: message?.trim() || null,
+    });
+    return data;
+  }
+
+  async sendLovePing(message: string): Promise<NotificationItem> {
+    const { data } = await this.http.post<NotificationItem>('/api/v1/notifications/love-ping', {
+      message: message.trim(),
     });
     return data;
   }

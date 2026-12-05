@@ -32,6 +32,12 @@ public class DeviceEntity extends BaseAuditableEntity {
 
     private String fcmToken;
 
+    private Integer batteryPercent;
+
+    private Boolean batteryCharging;
+
+    private Instant batteryUpdatedAt;
+
     private boolean active = true;
 
     private Instant lastSyncAt;
@@ -118,5 +124,29 @@ public class DeviceEntity extends BaseAuditableEntity {
 
     public void setLastSyncAt(Instant lastSyncAt) {
         this.lastSyncAt = lastSyncAt;
+    }
+
+    public Integer getBatteryPercent() {
+        return batteryPercent;
+    }
+
+    public void setBatteryPercent(Integer batteryPercent) {
+        this.batteryPercent = batteryPercent;
+    }
+
+    public Boolean getBatteryCharging() {
+        return batteryCharging;
+    }
+
+    public void setBatteryCharging(Boolean batteryCharging) {
+        this.batteryCharging = batteryCharging;
+    }
+
+    public Instant getBatteryUpdatedAt() {
+        return batteryUpdatedAt;
+    }
+
+    public void setBatteryUpdatedAt(Instant batteryUpdatedAt) {
+        this.batteryUpdatedAt = batteryUpdatedAt;
     }
 }

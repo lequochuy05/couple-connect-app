@@ -17,9 +17,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -27,32 +24,30 @@ import org.springframework.stereotype.Service;
 @Service
 public class NotificationService {
 
-    private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
-
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
     private final CoupleAuthorizationService authorizationService;
     private final RealtimeLocationSocketHandler realtimeLocationSocketHandler;
+    private final FcmPushService fcmPushService;
     private final DomainDtoMapper mapper;
     private final Clock clock;
-    private final boolean fcmEnabled;
 
     public NotificationService(
             NotificationRepository notificationRepository,
             UserRepository userRepository,
             CoupleAuthorizationService authorizationService,
             RealtimeLocationSocketHandler realtimeLocationSocketHandler,
+            FcmPushService fcmPushService,
             DomainDtoMapper mapper,
-            Clock clock,
-            @Value("${app.fcm.enabled:false}") boolean fcmEnabled
+            Clock clock
     ) {
         this.notificationRepository = notificationRepository;
         this.userRepository = userRepository;
         this.authorizationService = authorizationService;
         this.realtimeLocationSocketHandler = realtimeLocationSocketHandler;
+        this.fcmPushService = fcmPushService;
         this.mapper = mapper;
         this.clock = clock;
-        this.fcmEnabled = fcmEnabled;
     }
     public NotificationResponse createNotification(
             UUID recipientUserId,
@@ -81,14 +76,19 @@ public class NotificationService {
         entity.setTitle(title);
         entity.setBody(body);
         entity.setMetadata(metadata != null ? new HashMap<>(metadata) : new HashMap<>());
-        entity.setDeliveryStatus(fcmEnabled ? NotificationDeliveryStatus.SENT : NotificationDeliveryStatus.SKIPPED);
-        if (fcmEnabled) {
-            entity.setSentAt(clock.instant());
-            log.debug("FCM dispatch queued for notification type={} recipient={}", type, recipientUserId);
-        }
+        entity.setDeliveryStatus(fcmPushService.isReady() ? NotificationDeliveryStatus.PENDING : NotificationDeliveryStatus.SKIPPED);
         entity = notificationRepository.save(entity);
         NotificationResponse response = mapper.toNotificationResponse(entity);
         realtimeLocationSocketHandler.pushPartnerNotification(recipientUserId, response);
+
+        NotificationDeliveryStatus fcmStatus = fcmPushService.dispatchNotification(recipientUserId, response);
+        if (fcmStatus != entity.getDeliveryStatus()) {
+            entity.setDeliveryStatus(fcmStatus);
+            if (fcmStatus == NotificationDeliveryStatus.SENT) {
+                entity.setSentAt(clock.instant());
+            }
+            notificationRepository.save(entity);
+        }
         return response;
     }
 
@@ -144,6 +144,34 @@ public class NotificationService {
 
         if (created == null) {
             return new NotificationResponse(UUID.randomUUID(), "WAKEUP_CALL", title, body, false, clock.instant());
+        }
+        return created;
+    }
+
+    public NotificationResponse sendLovePing(UUID senderUserId, String customMessage) {
+        CouplePairEntity pair = authorizationService.requireActivePair(senderUserId);
+        UUID partnerId = pair.partnerOf(senderUserId);
+        UserEntity sender = userRepository.findById(senderUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+
+        String title = "Nhắn iu từ " + sender.getDisplayName() + " \uD83D\uDC95";
+        String body = (customMessage != null && !customMessage.isBlank())
+                ? customMessage.trim()
+                : "Nhớ bạn quá chừng \uD83E\uDD7A\uD83D\uDC95";
+
+        NotificationResponse created = createNotification(
+                partnerId,
+                senderUserId,
+                pair.getId(),
+                "LOVE_PING",
+                "coupleEvents",
+                title,
+                body,
+                Map.of("pairId", pair.getId().toString())
+        );
+
+        if (created == null) {
+            return new NotificationResponse(UUID.randomUUID(), "LOVE_PING", title, body, false, clock.instant());
         }
         return created;
     }

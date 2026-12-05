@@ -1,6 +1,7 @@
 package com.coupleconnect.controller;
 
 import com.coupleconnect.dto.request.BedtimeNudgeRequest;
+import com.coupleconnect.dto.request.LovePingRequest;
 import com.coupleconnect.dto.request.NotificationPreferencesDto;
 import com.coupleconnect.dto.response.NotificationPageResponse;
 import com.coupleconnect.dto.response.NotificationResponse;
@@ -79,5 +80,14 @@ public class NotificationController {
     ) {
         String customMessage = request != null ? request.message() : null;
         return ResponseEntity.ok(notificationService.sendWakeUpCall(principal.getUserId(), customMessage));
+    }
+
+    @PostMapping("/love-ping")
+    public ResponseEntity<NotificationResponse> sendLovePing(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody(required = false) LovePingRequest request
+    ) {
+        String customMessage = request != null ? request.message() : null;
+        return ResponseEntity.ok(notificationService.sendLovePing(principal.getUserId(), customMessage));
     }
 }

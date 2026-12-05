@@ -6,6 +6,8 @@ import com.coupleconnect.dto.response.CoupleDashboardResponse;
 import com.coupleconnect.dto.response.DailyScreenTimeResponse;
 import com.coupleconnect.dto.response.LatestLocationsResponse;
 import com.coupleconnect.dto.response.NotificationResponse;
+import com.coupleconnect.dto.response.PartnerBatteryStatusResponse;
+import com.coupleconnect.entity.CouplePairEntity;
 import com.coupleconnect.entity.DeviceEntity;
 import com.coupleconnect.entity.UserEntity;
 import com.coupleconnect.repository.DeviceRepository;
@@ -63,16 +65,19 @@ public class CoupleDashboardService {
         Instant partnerLastSync = pairOpt
                 .map(pair -> latestDeviceSync(pair.partnerOf(userId)))
                 .orElse(null);
+        PartnerBatteryStatusResponse partnerBattery = locations.partnerBattery();
 
         List<NotificationResponse> recent = notificationService.listNotifications(userId, 0, 5).items();
 
         return new CoupleDashboardResponse(
                 paired,
+                pairOpt.map(CouplePairEntity::getRelationshipStartedAt).orElse(null),
                 locations,
                 screenTime,
                 nighttime,
                 selfLastSync,
                 partnerLastSync,
+                partnerBattery,
                 recent
         );
     }

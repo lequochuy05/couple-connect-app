@@ -18,7 +18,23 @@ public record LocationSampleInput(
         Double altitudeMeters,
         Double speedMps,
         @Min(0) @Max(100) Short batteryPercent,
+        Boolean batteryCharging,
         @NotNull LocationSource source,
         @NotNull Instant recordedAt
 ) {
+    public LocationSampleInput(
+            UUID clientRecordId,
+            UUID deviceId,
+            double latitude,
+            double longitude,
+            double accuracyMeters,
+            Double altitudeMeters,
+            Double speedMps,
+            Short batteryPercent,
+            LocationSource source,
+            Instant recordedAt
+    ) {
+        this(clientRecordId, deviceId, latitude, longitude, accuracyMeters,
+                altitudeMeters, speedMps, batteryPercent, null, source, recordedAt);
+    }
 }

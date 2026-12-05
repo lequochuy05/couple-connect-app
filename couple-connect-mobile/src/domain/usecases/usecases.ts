@@ -1,5 +1,6 @@
 import {
   ActivityRepository,
+  AppUpdateRepository,
   AuthRepository,
   CoupleRepository,
   DashboardRepository,
@@ -9,14 +10,18 @@ import {
   ScreenTimeRepository,
 } from '@/domain/repositories/repositories';
 import {
+  AppUpdateCheckResult,
   CouplePair,
   CreateGeofenceInput,
   LocationPoint,
   NotificationItem,
   PartnerAlarmKind,
+  PartnerBatteryStatus,
   SleepSchedule,
   UpdatePrivacyInput,
 } from '@/domain/entities/models';
+import { isUpdateAvailable } from '@/domain/value-objects/AppVersion';
+import { parseLocalDateParts } from '@/domain/value-objects/CoupleAnniversary';
 import { sanitizeInviteCode } from '@/domain/value-objects/NighttimeStats';
 import { AppError } from '@/shared/errors/AppError';
 
@@ -97,6 +102,14 @@ export class CoupleUseCases {
 
   getMyCouple() {
     return this.coupleRepo.getMyCouple();
+  }
+
+  updateAnniversary(relationshipStartedAt: string) {
+    const parsed = parseLocalDateParts(relationshipStartedAt);
+    if (!parsed) {
+      throw new AppError('VALIDATION_ERROR', 'Ngày kỷ niệm không hợp lệ (cần YYYY-MM-DD).');
+    }
+    return this.coupleRepo.updateAnniversary(relationshipStartedAt.trim());
   }
 
   disconnect() {
@@ -199,16 +212,32 @@ export class LocationUseCases {
     onPartnerLocation: (point: LocationPoint) => void,
     onStatusChange?: (connected: boolean) => void,
     onPartnerNotification?: (item: NotificationItem) => void,
+    onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
   ) {
     return this.locationRepo.connectPartnerRealtime(
       onPartnerLocation,
       onStatusChange,
       onPartnerNotification,
+      onPartnerBattery,
     );
+  }
+
+  syncDeviceTelemetry(input?: {
+    batteryPercent: number | null;
+    batteryCharging: boolean | null;
+  }) {
+    return this.locationRepo.syncDeviceTelemetry(input);
   }
 
   syncBackgroundTracking(deviceId: string, enabled: boolean) {
     return this.locationRepo.syncBackgroundTracking(deviceId, enabled);
+  }
+
+  syncGeofencesToOs(
+    geofences: Parameters<LocationRepository['syncGeofencesToOs']>[0],
+    onGeofenceWake?: () => Promise<void>,
+  ) {
+    return this.locationRepo.syncGeofencesToOs(geofences, onGeofenceWake);
   }
 
   flushPendingQueue() {
@@ -312,8 +341,24 @@ export class NotificationUseCases {
     return this.notificationRepo.sendWakeUpCall(message);
   }
 
+  sendLovePing(message: string) {
+    const cleaned = message.trim();
+    if (!cleaned) {
+      throw new AppError('VALIDATION_ERROR', 'Vui lòng chọn hoặc nhập lời nhắn yêu thương.');
+    }
+    return this.notificationRepo.sendLovePing(cleaned);
+  }
+
   presentLocalAlert(title: string, body: string) {
     return this.notificationRepo.presentLocalAlert(title, body);
+  }
+
+  triggerGentleLovePing(title: string, body: string, notificationId?: string) {
+    return this.notificationRepo.triggerGentleLovePing(title, body, notificationId);
+  }
+
+  showGeofenceAlert(title: string, body: string, notificationId?: string) {
+    return this.notificationRepo.showGeofenceAlert(title, body, notificationId);
   }
 
   triggerBedtimeAlarm(
@@ -335,5 +380,53 @@ export class NotificationUseCases {
 
   stopBackgroundAlertListener() {
     return this.notificationRepo.stopBackgroundAlertListener();
+  }
+
+  syncPushToken() {
+    return this.notificationRepo.syncPushToken();
+  }
+
+  clearPushToken() {
+    return this.notificationRepo.clearPushToken();
+  }
+
+  subscribeFcmNotifications(onNotification: (item: NotificationItem) => void) {
+    return this.notificationRepo.subscribeFcmNotifications(onNotification);
+  }
+}
+
+export class AppUpdateUseCases {
+  constructor(private readonly appUpdateRepo: AppUpdateRepository) {}
+
+  getInstalledVersion() {
+    return this.appUpdateRepo.getInstalledVersion();
+  }
+
+  async checkForUpdate(): Promise<AppUpdateCheckResult> {
+    const [current, latest] = await Promise.all([
+      this.appUpdateRepo.getInstalledVersion(),
+      this.appUpdateRepo.fetchLatestRelease(),
+    ]);
+    return {
+      updateAvailable: isUpdateAvailable(current, latest),
+      current,
+      latest,
+    };
+  }
+
+  startDownload(apkUrl: string) {
+    const trimmed = apkUrl.trim();
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://10.') && !trimmed.startsWith('http://localhost')) {
+      throw new AppError('VALIDATION_ERROR', 'Đường dẫn tải APK không hợp lệ.');
+    }
+    return this.appUpdateRepo.startDownload(trimmed);
+  }
+
+  getDownloadProgress() {
+    return this.appUpdateRepo.getDownloadProgress();
+  }
+
+  installDownloadedApk() {
+    return this.appUpdateRepo.installDownloadedApk();
   }
 }

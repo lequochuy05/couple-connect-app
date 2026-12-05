@@ -3,6 +3,7 @@ import { Alert, AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAppContainer } from '@/di/container';
 import {
+  CoupleDashboard,
   CreateGeofenceInput,
   LatestLocations,
   LocationPoint,
@@ -15,6 +16,7 @@ import { calculateDistanceMeters } from '@/shared/utils/geo';
 import { clampFontScalePercent, useDisplayStore } from '@/presentation/stores/useDisplayStore';
 import { useRealtimeStore } from '@/presentation/stores/useRealtimeStore';
 import { useSessionStore } from '@/presentation/stores/useSessionStore';
+import { useUpdateStore } from '@/presentation/stores/useUpdateStore';
 
 export const queryKeys = {
   dashboard: ['dashboard'] as const,
@@ -45,6 +47,7 @@ export function useAuthBootstrap() {
     container.httpClient.setSessionExpiredHandler(async () => {
       await container.tokenStorage.clearTokens();
       await container.notificationUseCases.stopBackgroundAlertListener().catch(() => {});
+      await container.notificationUseCases.clearPushToken().catch(() => {});
       clearSession();
       queryClient.clear();
     });
@@ -340,7 +343,19 @@ export function useCoupleMutations() {
     },
   });
 
-  return { createInvitation, acceptInvitation, rejectInvitation, disconnectCouple };
+  const updateAnniversary = useMutation({
+    mutationFn: (relationshipStartedAt: string) =>
+      container.coupleUseCases.updateAnniversary(relationshipStartedAt),
+    onSuccess: invalidateCouple,
+  });
+
+  return {
+    createInvitation,
+    acceptInvitation,
+    rejectInvitation,
+    updateAnniversary,
+    disconnectCouple,
+  };
 }
 
 export function useLatestLocationsQuery() {
@@ -422,6 +437,7 @@ export function useRealtimeBridge() {
   const queryClient = useQueryClient();
   const setRealtimeConnected = useRealtimeStore((s) => s.setRealtimeConnected);
   const showBedtimeAlert = useRealtimeStore((s) => s.showBedtimeAlert);
+  const showLovePingBanner = useRealtimeStore((s) => s.showLovePingBanner);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -447,15 +463,28 @@ export function useRealtimeBridge() {
       } else if (item.type === 'WAKEUP_CALL') {
         showBedtimeAlert(item);
         container.notificationUseCases.triggerBedtimeAlarm(item.title, item.body, 'WAKEUP', item.id).catch(() => {});
+      } else if (item.type === 'LOVE_PING') {
+        showLovePingBanner(item);
+        container.notificationUseCases.triggerGentleLovePing(item.title, item.body, item.id).catch(() => {});
+      } else if (item.type === 'GEOFENCE_ENTER' || item.type === 'GEOFENCE_EXIT') {
+        queryClient.invalidateQueries({ queryKey: queryKeys.latestLocations });
+        container.notificationUseCases.showGeofenceAlert(item.title, item.body, item.id).catch(() => {});
       } else {
         container.notificationUseCases.presentLocalAlert(item.title, item.body).catch(() => {});
       }
     };
 
     container.notificationUseCases.startBackgroundAlertListener().catch(() => {});
+    container.notificationUseCases.syncPushToken().catch(() => {});
+    container.locationUseCases.syncDeviceTelemetry().catch(() => {});
+    const unsubscribeFcm = container.notificationUseCases.subscribeFcmNotifications(
+      deliverIncomingNotification,
+    );
     const appStateSub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         container.notificationUseCases.startBackgroundAlertListener().catch(() => {});
+        container.notificationUseCases.syncPushToken().catch(() => {});
+        container.locationUseCases.syncDeviceTelemetry().catch(() => {});
       }
     });
 
@@ -484,6 +513,7 @@ export function useRealtimeBridge() {
                   partnerStatus: 'AVAILABLE',
                   partnerLocation: partnerPoint,
                   distanceMeters,
+                  partnerBattery: prev?.partnerBattery ?? null,
                 };
               },
             );
@@ -498,6 +528,27 @@ export function useRealtimeBridge() {
               deliverIncomingNotification(notification);
             }
           },
+          (battery) => {
+            if (cancelled) return;
+            queryClient.setQueryData<LatestLocations | undefined>(
+              queryKeys.latestLocations,
+              (prev) => (prev ? { ...prev, partnerBattery: battery } : prev),
+            );
+            queryClient.setQueryData<CoupleDashboard | undefined>(
+              queryKeys.dashboard,
+              (prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      partnerBattery: battery,
+                      locations: {
+                        ...prev.locations,
+                        partnerBattery: battery,
+                      },
+                    }
+                  : prev,
+            );
+          },
         );
         if (cancelled) {
           stop();
@@ -511,7 +562,7 @@ export function useRealtimeBridge() {
       }
     })();
 
-    // Fallback poll every 30s in case a nudge arrived while WebSocket was disconnected
+    // Fallback poll every 30s for urgent alerts / love pings / geofences if WS reconnected
     const pollId = setInterval(() => {
       if (cancelled) return;
       container.notificationUseCases
@@ -523,7 +574,11 @@ export function useRealtimeBridge() {
             const createdMs = Date.parse(item.createdAt);
             if (
               !item.read &&
-              (item.type === 'BEDTIME_REMINDER' || item.type === 'WAKEUP_CALL') &&
+              (item.type === 'BEDTIME_REMINDER' ||
+                item.type === 'WAKEUP_CALL' ||
+                item.type === 'LOVE_PING' ||
+                item.type === 'GEOFENCE_ENTER' ||
+                item.type === 'GEOFENCE_EXIT') &&
               Number.isFinite(createdMs) &&
               createdMs >= cutoffMs
             ) {
@@ -534,15 +589,22 @@ export function useRealtimeBridge() {
         .catch(() => {});
     }, 30_000);
 
+    const telemetryHeartbeatId = setInterval(() => {
+      if (cancelled || AppState.currentState !== 'active') return;
+      container.locationUseCases.syncDeviceTelemetry().catch(() => {});
+    }, 90_000);
+
     return () => {
       cancelled = true;
+      unsubscribeFcm();
       appStateSub.remove();
       clearInterval(pollId);
+      clearInterval(telemetryHeartbeatId);
       setRealtimeConnected(false);
       disconnect?.();
       container.notificationUseCases.stopBedtimeAlarm().catch(() => {});
     };
-  }, [isAuthenticated, queryClient, setRealtimeConnected, showBedtimeAlert]);
+  }, [isAuthenticated, queryClient, setRealtimeConnected, showBedtimeAlert, showLovePingBanner]);
 }
 
 export function usePartnerRealtimeLocation(enabled = true) {
@@ -570,6 +632,40 @@ export function useBackgroundLocationSync() {
     isAuthenticated,
     isHydrated,
     osPermsQuery.data?.locationBackgroundStatus,
+    privacyQuery.data?.locationSharingEnabled,
+  ]);
+}
+
+export function useGeofenceOsSync() {
+  const { isHydrated, isAuthenticated, deviceId } = useSessionStore();
+  const geofencesQuery = useGeofencesQuery();
+  const privacyQuery = usePrivacySettingsQuery();
+  const osPermsQuery = useLocalOsPermissionsQuery();
+
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated || !deviceId) {
+      return;
+    }
+    const locationSharingEnabled = privacyQuery.data?.locationSharingEnabled ?? false;
+    const geofenceAlertsEnabled = privacyQuery.data?.geofenceAlertsEnabled ?? false;
+    const bgGranted = osPermsQuery.data?.locationBackgroundStatus === 'GRANTED';
+    const fences =
+      locationSharingEnabled && geofenceAlertsEnabled && bgGranted
+        ? (geofencesQuery.data ?? [])
+        : [];
+
+    getAppContainer()
+      .locationUseCases.syncGeofencesToOs(fences, async () => {
+        await getAppContainer().locationUseCases.captureAndSync(deviceId).catch(() => {});
+      })
+      .catch(() => {});
+  }, [
+    deviceId,
+    geofencesQuery.data,
+    isAuthenticated,
+    isHydrated,
+    osPermsQuery.data?.locationBackgroundStatus,
+    privacyQuery.data?.geofenceAlertsEnabled,
     privacyQuery.data?.locationSharingEnabled,
   ]);
 }
@@ -876,9 +972,175 @@ export function useNotificationMutations() {
     mutationFn: (message?: string) => container.notificationUseCases.sendWakeUpCall(message),
   });
 
+  const sendLovePing = useMutation({
+    mutationFn: (message: string) => container.notificationUseCases.sendLovePing(message),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+    },
+  });
+
   const stopBedtimeAlarm = useCallback(() => {
     container.notificationUseCases.stopBedtimeAlarm().catch(() => {});
   }, [container]);
 
-  return { markAsRead, updatePreferences, sendBedtimeNudge, sendWakeUpCall, stopBedtimeAlarm };
+  return {
+    markAsRead,
+    updatePreferences,
+    sendBedtimeNudge,
+    sendWakeUpCall,
+    sendLovePing,
+    stopBedtimeAlarm,
+  };
+}
+
+let hasAutoCheckedUpdateThisSession = false;
+
+export function useAppUpdateCheck() {
+  const lastCheck = useUpdateStore((s) => s.lastCheck);
+  const setLastCheck = useUpdateStore((s) => s.setLastCheck);
+  const openModal = useUpdateStore((s) => s.openModal);
+  const [isChecking, setIsChecking] = useState(false);
+
+  const installedVersionQuery = useQuery({
+    queryKey: ['app', 'installedVersion'] as const,
+    queryFn: () => getAppContainer().appUpdateUseCases.getInstalledVersion(),
+    staleTime: Infinity,
+  });
+
+  const checkForUpdateNow = useCallback(
+    async (openModalOnAvailable = true) => {
+      setIsChecking(true);
+      try {
+        const result = await getAppContainer().appUpdateUseCases.checkForUpdate();
+        setLastCheck(result, openModalOnAvailable);
+        if (result.updateAvailable && openModalOnAvailable) {
+          openModal();
+        }
+        return result;
+      } catch {
+        return null;
+      } finally {
+        setIsChecking(false);
+      }
+    },
+    [openModal, setLastCheck],
+  );
+
+  useEffect(() => {
+    if (hasAutoCheckedUpdateThisSession) {
+      return;
+    }
+    hasAutoCheckedUpdateThisSession = true;
+    let active = true;
+    const container = getAppContainer();
+    container.appUpdateUseCases
+      .checkForUpdate()
+      .then((result) => {
+        if (active) {
+          setLastCheck(result, true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [setLastCheck]);
+
+  return {
+    installedVersion: lastCheck?.current ?? installedVersionQuery.data ?? { versionName: '0.2.0', versionCode: 2 },
+    lastCheck,
+    isChecking,
+    checkForUpdateNow,
+    openUpdateModal: openModal,
+  };
+}
+
+export function useAppUpdateActions() {
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const {
+    lastCheck,
+    setDownloadProgress,
+    setStatusMessage,
+    resetDownloadState,
+    dismissModal,
+  } = useUpdateStore();
+
+  const clearPoll = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearPoll, [clearPoll]);
+
+  const triggerInstallReadyApk = useCallback(async () => {
+    try {
+      const outcome = await getAppContainer().appUpdateUseCases.installDownloadedApk();
+      if (outcome === 'PERMISSION_REQUIRED') {
+        setStatusMessage(
+          'Vui lòng bật "Cho phép từ nguồn này" trong Cài đặt Android vừa mở, rồi bấm Cài đặt bản APK đã tải.',
+        );
+      } else if (outcome === 'STARTED') {
+        setStatusMessage('Đã mở trình cài đặt APK Android.');
+        if (!lastCheck?.latest.mandatory) {
+          dismissModal();
+        }
+      } else {
+        setStatusMessage('Không mở được trình cài đặt APK, hãy thử mở link tải bằng trình duyệt.');
+      }
+    } catch {
+      setStatusMessage('Không mở được trình cài đặt APK, hãy thử mở link tải bằng trình duyệt.');
+    }
+  }, [dismissModal, lastCheck?.latest.mandatory, setStatusMessage]);
+
+  const startApkUpdate = useCallback(async () => {
+    const apkUrl = lastCheck?.latest.apkUrl;
+    if (!apkUrl) {
+      setStatusMessage('Chưa có đường dẫn file APK.');
+      return;
+    }
+
+    resetDownloadState();
+    clearPoll();
+
+    try {
+      const started = await getAppContainer().appUpdateUseCases.startDownload(apkUrl);
+      if (!started) {
+        setStatusMessage('Không thể bắt đầu tải APK.');
+        return;
+      }
+
+      setDownloadProgress({
+        status: 'DOWNLOADING',
+        progressPercent: 0,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        errorMessage: null,
+      });
+
+      pollTimerRef.current = setInterval(() => {
+        getAppContainer()
+          .appUpdateUseCases.getDownloadProgress()
+          .then((progress) => {
+            setDownloadProgress(progress);
+            if (progress.status === 'READY') {
+              clearPoll();
+              triggerInstallReadyApk().catch(() => {});
+            } else if (progress.status === 'FAILED') {
+              clearPoll();
+              setStatusMessage(
+                progress.errorMessage || 'Tải APK thất bại. Hãy thử mở link tải bằng trình duyệt.',
+              );
+            }
+          })
+          .catch(() => {});
+      }, 450);
+    } catch {
+      setStatusMessage('Không thể bắt đầu tải APK.');
+    }
+  }, [clearPoll, lastCheck?.latest.apkUrl, resetDownloadState, setDownloadProgress, setStatusMessage, triggerInstallReadyApk]);
+
+  return { startApkUpdate, triggerInstallReadyApk };
 }

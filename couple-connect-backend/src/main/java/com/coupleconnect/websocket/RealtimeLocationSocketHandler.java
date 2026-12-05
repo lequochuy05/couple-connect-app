@@ -2,6 +2,7 @@ package com.coupleconnect.websocket;
 
 import com.coupleconnect.dto.response.LocationPointResponse;
 import com.coupleconnect.dto.response.NotificationResponse;
+import com.coupleconnect.dto.response.PartnerBatteryStatusResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Map;
@@ -62,6 +63,10 @@ public class RealtimeLocationSocketHandler extends TextWebSocketHandler {
 
     public void pushPartnerNotification(UUID recipientUserId, NotificationResponse notification) {
         pushEvent(recipientUserId, "PARTNER_NOTIFICATION", "notification", notification);
+    }
+
+    public void pushPartnerBattery(UUID recipientUserId, PartnerBatteryStatusResponse battery) {
+        pushEvent(recipientUserId, "PARTNER_BATTERY_UPDATE", "battery", battery);
     }
 
     private void pushEvent(UUID recipientUserId, String eventType, String payloadKey, Object payloadValue) {

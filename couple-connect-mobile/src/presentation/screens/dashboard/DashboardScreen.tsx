@@ -1,7 +1,16 @@
 import React, { useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Bell, Heart, MapPin, MoonStar, Smartphone } from 'lucide-react-native';
+import {
+  Bell,
+  CalendarHeart,
+  Heart,
+  MapPin,
+  MoonStar,
+  Pencil,
+  Smartphone,
+  Sparkles,
+} from 'lucide-react-native';
 import { ResponsiveScreen } from '@/presentation/layouts/ResponsiveScreen';
 import {
   Badge,
@@ -12,14 +21,20 @@ import {
   TelemetryBadge,
   UsageBar,
 } from '@/presentation/components/ui/BlushPrimitives';
+import { AnniversaryPickerModal } from '@/presentation/components/modals/AnniversaryPickerModal';
 import { ErrorState, LoadingState } from '@/presentation/components/states/StateViews';
 import { BLUSH_COLORS } from '@/presentation/theme/colors';
 import {
+  useCoupleMutations,
   useCoupleQuery,
   useDashboardQuery,
   useNotificationMutations,
 } from '@/presentation/hooks/useCoupleConnect';
 import { useSessionStore } from '@/presentation/stores/useSessionStore';
+import {
+  calculateCoupleMilestone,
+  formatPartnerBatteryLabel,
+} from '@/domain/value-objects/CoupleAnniversary';
 import {
   describeNighttimeFactual,
   formatDurationVi,
@@ -30,15 +45,30 @@ import { formatAppDisplayName } from '@/shared/utils/appLabels';
 import { NIGHTTIME_DISCLAIMER } from '@/shared/constants/telemetry';
 import { toUserMessage } from '@/shared/errors/AppError';
 
+const LOVE_PING_CHIPS = [
+  'Nhớ bạn 💕',
+  'Hun cái 😘',
+  'Đang làm gì đó? 👀',
+  'Uống nước đi nha 💧',
+] as const;
+
 export function DashboardScreen() {
   const router = useRouter();
   const { user, partnerName } = useSessionStore();
   const coupleQuery = useCoupleQuery();
   const dashboardQuery = useDashboardQuery();
-  const { sendBedtimeNudge, sendWakeUpCall } = useNotificationMutations();
+  const { updateAnniversary } = useCoupleMutations();
+  const { sendBedtimeNudge, sendWakeUpCall, sendLovePing } = useNotificationMutations();
   const [nudgeSentMsg, setNudgeSentMsg] = useState<string | null>(null);
+  const [lovePingStatus, setLovePingStatus] = useState<string | null>(null);
+  const [anniversaryModalOpen, setAnniversaryModalOpen] = useState(false);
 
   const data = dashboardQuery.data;
+  const startedAtIso = data?.relationshipStartedAt ?? coupleQuery.data?.relationshipStartedAt ?? null;
+  const milestone = data?.paired ? calculateCoupleMilestone(startedAtIso) : null;
+  const partnerBatteryUi = formatPartnerBatteryLabel(
+    data?.partnerBattery ?? data?.locations.partnerBattery,
+  );
 
   return (
     <ResponsiveScreen
@@ -97,6 +127,40 @@ export function DashboardScreen() {
 
               {data.paired ? (
                 <View className="mt-4">
+                  {/* Love Days Counter & Partner Battery Row */}
+                  <View className="mb-3 flex-row flex-wrap items-center justify-between gap-2">
+                    <Pressable
+                      onPress={() => setAnniversaryModalOpen(true)}
+                      className="flex-row items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 active:bg-white/25"
+                    >
+                      <CalendarHeart size={13} color={BLUSH_COLORS.heroAccent} />
+                      <Text className="text-xs font-semibold text-white">
+                        {milestone
+                          ? milestone.isAnniversaryToday
+                            ? `Bên nhau ${milestone.daysTogether} ngày 💕 · Kỷ niệm ${milestone.nextAnniversaryNumber} năm 🎉`
+                            : `Bên nhau ${milestone.daysTogether} ngày 💕 · Còn ${milestone.daysUntilNextAnniversary} ngày`
+                          : '+ Chọn ngày bắt đầu yêu 💕'}
+                      </Text>
+                      <Pencil size={11} color="rgba(255,255,255,0.75)" />
+                    </Pressable>
+
+                    {partnerBatteryUi ? (
+                      <View
+                        className={`rounded-full px-3 py-1.5 ${
+                          partnerBatteryUi.isLow
+                            ? 'bg-rose-500/35'
+                            : partnerBatteryUi.isCharging
+                              ? 'bg-emerald-500/25'
+                              : 'bg-white/15'
+                        }`}
+                      >
+                        <Text className="text-xs font-semibold text-white">
+                          {partnerBatteryUi.label}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
                   <Text className="text-sm text-white/75">Khoảng cách ước tính giữa hai máy</Text>
                   <Text className="mt-1 text-3xl font-bold text-white">
                     {data.locations.distanceMeters !== null
@@ -128,6 +192,44 @@ export function DashboardScreen() {
                 </View>
               )}
             </Card>
+
+            {/* Quick 1-Tap Gentle Love Pings */}
+            {data.paired ? (
+              <Card variant="tint">
+                <SectionHeader
+                  title="Nhắn nhẹ 1 chạm 💕"
+                  subtitle="Rung tim êm dịu, không kêu chuông báo thức"
+                  rightAction={<Sparkles size={18} color={BLUSH_COLORS.primary} />}
+                />
+                <View className="flex-row flex-wrap gap-2">
+                  {LOVE_PING_CHIPS.map((chip) => (
+                    <Pressable
+                      key={chip}
+                      disabled={sendLovePing.isPending}
+                      onPress={async () => {
+                        setLovePingStatus(null);
+                        try {
+                          await sendLovePing.mutateAsync(chip);
+                          setLovePingStatus(`Đã gửi "${chip}" tới ${partnerName ?? 'người yêu'}!`);
+                        } catch (err) {
+                          setLovePingStatus(toUserMessage(err));
+                        }
+                      }}
+                      className={`rounded-full border border-borderStrong bg-surface px-3.5 py-2 ${
+                        sendLovePing.isPending ? 'opacity-60' : 'active:bg-primary-light'
+                      }`}
+                    >
+                      <Text className="text-xs font-semibold text-foreground">{chip}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {lovePingStatus ? (
+                  <Text className="mt-2.5 text-xs font-semibold text-primary-softText">
+                    {lovePingStatus}
+                  </Text>
+                ) : null}
+              </Card>
+            ) : null}
 
             {/* Screen Time Today Card */}
             <Card>
@@ -329,6 +431,21 @@ export function DashboardScreen() {
           </View>
         ) : null}
       </View>
+      <AnniversaryPickerModal
+        visible={anniversaryModalOpen}
+        initialDateIso={startedAtIso}
+        isSaving={updateAnniversary.isPending}
+        errorMessage={updateAnniversary.isError ? toUserMessage(updateAnniversary.error) : null}
+        onClose={() => setAnniversaryModalOpen(false)}
+        onSave={async (isoDate) => {
+          try {
+            await updateAnniversary.mutateAsync(isoDate);
+            setAnniversaryModalOpen(false);
+          } catch {
+            // Error displayed inside modal via updateAnniversary.error
+          }
+        }}
+      />
     </ResponsiveScreen>
   );
 }

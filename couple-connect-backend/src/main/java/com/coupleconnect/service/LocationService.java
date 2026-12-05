@@ -9,6 +9,7 @@ import com.coupleconnect.dto.response.BatchSyncAckResponse;
 import com.coupleconnect.dto.response.LatestLocationsResponse;
 import com.coupleconnect.dto.response.LocationHistoryResponse;
 import com.coupleconnect.dto.response.LocationPointResponse;
+import com.coupleconnect.dto.response.PartnerBatteryStatusResponse;
 import com.coupleconnect.entity.CouplePairEntity;
 import com.coupleconnect.entity.LocationRecordEntity;
 import com.coupleconnect.entity.UserEntity;
@@ -30,6 +31,7 @@ public class LocationService {
     private final DeviceService deviceService;
     private final UserService userService;
     private final CoupleAuthorizationService authorizationService;
+    private final GeofenceService geofenceService;
     private final DomainDtoMapper mapper;
     private final RealtimeLocationSocketHandler realtimeLocationSocketHandler;
     private final Clock clock;
@@ -39,6 +41,7 @@ public class LocationService {
             DeviceService deviceService,
             UserService userService,
             CoupleAuthorizationService authorizationService,
+            GeofenceService geofenceService,
             DomainDtoMapper mapper,
             RealtimeLocationSocketHandler realtimeLocationSocketHandler,
             Clock clock
@@ -47,10 +50,12 @@ public class LocationService {
         this.deviceService = deviceService;
         this.userService = userService;
         this.authorizationService = authorizationService;
+        this.geofenceService = geofenceService;
         this.mapper = mapper;
         this.realtimeLocationSocketHandler = realtimeLocationSocketHandler;
         this.clock = clock;
     }
+
     public BatchSyncAckResponse ingestBatch(UUID userId, LocationBatchRequest request) {
         int accepted = 0;
         int deduplicated = 0;
@@ -73,6 +78,7 @@ public class LocationService {
             entity.setAltitudeMeters(sample.altitudeMeters());
             entity.setSpeedMps(sample.speedMps());
             entity.setBatteryPercent(sample.batteryPercent());
+            entity.setBatteryCharging(sample.batteryCharging());
             entity.setSource(sample.source());
             entity.setRecordedAt(sample.recordedAt());
             locationRecordRepository.save(entity);
@@ -84,7 +90,16 @@ public class LocationService {
         }
 
         if (lastDeviceId != null) {
-            deviceService.touchLastSync(userId, lastDeviceId);
+            if (latestAccepted != null && latestAccepted.getBatteryPercent() != null) {
+                deviceService.updateBatteryOnDevice(
+                        userId,
+                        lastDeviceId,
+                        latestAccepted.getBatteryPercent(),
+                        latestAccepted.getBatteryCharging()
+                );
+            } else {
+                deviceService.touchLastSync(userId, lastDeviceId);
+            }
         }
 
         if (latestAccepted != null) {
@@ -97,10 +112,17 @@ public class LocationService {
                     );
                 }
             });
+            geofenceService.evaluateTransitionsForLocation(
+                    userId,
+                    pushed.getLatitude(),
+                    pushed.getLongitude(),
+                    pushed.getRecordedAt()
+            );
         }
 
         return new BatchSyncAckResponse(accepted, deduplicated, clock.instant());
     }
+
     public LatestLocationsResponse getLatestLocations(UUID userId) {
         LocationPointResponse selfPoint = locationRecordRepository.findFirstByUserIdOrderByRecordedAtDesc(userId)
                 .map(mapper::toLocationPoint)
@@ -109,20 +131,32 @@ public class LocationService {
 
         var activePairOpt = authorizationService.findActivePair(userId);
         if (activePairOpt.isEmpty()) {
-            return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.SHARING_DISABLED, null, null);
+            return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.SHARING_DISABLED, null, null, null);
         }
 
         UUID partnerId = activePairOpt.get().partnerOf(userId);
+        PartnerBatteryStatusResponse partnerBattery = deviceService.getLatestBatteryForUser(partnerId);
+
         if (!authorizationService.canReadPartnerLocation(partnerId)) {
-            return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.SHARING_DISABLED, null, null);
+            return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.SHARING_DISABLED, null, null, partnerBattery);
         }
 
-        LocationPointResponse partnerPoint = locationRecordRepository.findFirstByUserIdOrderByRecordedAtDesc(partnerId)
-                .map(mapper::toLocationPoint)
+        LocationRecordEntity latestPartnerRecord = locationRecordRepository.findFirstByUserIdOrderByRecordedAtDesc(partnerId)
                 .orElse(null);
+        LocationPointResponse partnerPoint = latestPartnerRecord != null
+                ? mapper.toLocationPoint(latestPartnerRecord)
+                : null;
+
+        if (partnerBattery == null && latestPartnerRecord != null && latestPartnerRecord.getBatteryPercent() != null) {
+            partnerBattery = new PartnerBatteryStatusResponse(
+                    latestPartnerRecord.getBatteryPercent().intValue(),
+                    latestPartnerRecord.getBatteryCharging(),
+                    latestPartnerRecord.getRecordedAt()
+            );
+        }
 
         if (partnerPoint == null) {
-            return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.NO_RECORDED_USAGE, null, null);
+            return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.NO_RECORDED_USAGE, null, null, partnerBattery);
         }
 
         Double distance = selfPoint != null
@@ -131,8 +165,9 @@ public class LocationService {
                 partnerPoint.latitude(), partnerPoint.longitude())
                 : null;
 
-        return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.AVAILABLE, partnerPoint, distance);
+        return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.AVAILABLE, partnerPoint, distance, partnerBattery);
     }
+
     public LocationHistoryResponse getHistory(UUID userId, String target, LocalDate date) {
         String normalizedTarget = (target == null || target.isBlank()) ? "PARTNER" : target.trim().toUpperCase();
         UUID targetUserId;

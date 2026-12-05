@@ -27,11 +27,18 @@ object BedtimeAlarmHelper {
   const val BEDTIME_ALARM_CHANNEL_ID = "bedtime-reminders-di-ngu-v3"
   const val WAKEUP_ALARM_CHANNEL_ID = "wakeup-calls-thuc-day-v1"
   const val ALERT_HEADSUP_CHANNEL_ID = "partner-alarm-headsup-v4"
+  const val GENERAL_NOTIFICATION_CHANNEL_ID = "partner-general-v1"
+  const val LOVE_PING_CHANNEL_ID = "couple-love-pings-v1"
+  const val GEOFENCE_ALERT_CHANNEL_ID = "partner-geofence-alerts-v1"
   private const val BEDTIME_NOTIFICATION_ID = 94021
   private const val WAKEUP_NOTIFICATION_ID = 94022
+  private const val GENERAL_NOTIFICATION_BASE_ID = 94100
+  private const val LOVE_PING_NOTIFICATION_BASE_ID = 94200
+  private const val GEOFENCE_NOTIFICATION_BASE_ID = 94300
   private const val MAX_SEEN_IDS = 200
   private val ALARM_VIBRATION_TIMINGS = longArrayOf(0, 750, 220, 750, 220, 1000, 300)
   private val ALARM_VIBRATION_AMPLITUDES = intArrayOf(0, 255, 0, 255, 0, 255, 0)
+  private val HEARTBEAT_VIBRATION = longArrayOf(0, 70, 90, 120)
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val seenLock = Any()
@@ -384,6 +391,151 @@ object BedtimeAlarmHelper {
       } catch (_: Exception) {
         // Ignore notification cancel exceptions
       }
+    }
+  }
+
+  fun showGeneralNotification(
+    context: Context,
+    notificationId: String?,
+    title: String,
+    body: String
+  ) {
+    postStandardNotification(
+      context = context,
+      channelId = GENERAL_NOTIFICATION_CHANNEL_ID,
+      channelName = "Thông báo cặp đôi",
+      importance = NotificationManager.IMPORTANCE_DEFAULT,
+      notificationId = notificationId,
+      baseId = GENERAL_NOTIFICATION_BASE_ID,
+      title = title,
+      body = body,
+      silent = false,
+      wakeScreen = false,
+      pulseHeartbeat = false
+    )
+  }
+
+  /**
+   * Gentle heartbeat vibration + silent non-intrusive tray card for 1-tap love pings.
+   */
+  fun triggerGentleLovePing(
+    context: Context,
+    notificationId: String?,
+    title: String,
+    body: String
+  ) {
+    postStandardNotification(
+      context = context,
+      channelId = LOVE_PING_CHANNEL_ID,
+      channelName = "Nhắn yêu nhẹ nhàng",
+      importance = NotificationManager.IMPORTANCE_DEFAULT,
+      notificationId = notificationId,
+      baseId = LOVE_PING_NOTIFICATION_BASE_ID,
+      title = title,
+      body = body,
+      silent = true,
+      wakeScreen = false,
+      pulseHeartbeat = true
+    )
+  }
+
+  /**
+   * Prominent heads-up notification + brief screen wake when partner enters/exits a safe zone.
+   */
+  fun showGeofenceHeadsUpNotification(
+    context: Context,
+    notificationId: String?,
+    title: String,
+    body: String
+  ) {
+    postStandardNotification(
+      context = context,
+      channelId = GEOFENCE_ALERT_CHANNEL_ID,
+      channelName = "Cảnh báo Vùng an toàn",
+      importance = NotificationManager.IMPORTANCE_HIGH,
+      notificationId = notificationId,
+      baseId = GEOFENCE_NOTIFICATION_BASE_ID,
+      title = title,
+      body = body,
+      silent = false,
+      wakeScreen = true,
+      pulseHeartbeat = false
+    )
+  }
+
+  private fun postStandardNotification(
+    context: Context,
+    channelId: String,
+    channelName: String,
+    importance: Int,
+    notificationId: String?,
+    baseId: Int,
+    title: String,
+    body: String,
+    silent: Boolean,
+    wakeScreen: Boolean,
+    pulseHeartbeat: Boolean
+  ) {
+    if (!markNotificationSeenIfNew(notificationId)) {
+      return
+    }
+    val appContext = context.applicationContext
+    if (wakeScreen) {
+      wakeScreenBriefly(appContext)
+    }
+    if (pulseHeartbeat) {
+      try {
+        resolveVibrator(appContext)?.vibrate(
+          VibrationEffect.createWaveform(HEARTBEAT_VIBRATION, -1)
+        )
+      } catch (_: Exception) {
+        // Ignore if vibrator unavailable or restricted in Doze
+      }
+    }
+    val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    try {
+      val channel = NotificationChannel(channelId, channelName, importance).apply {
+        enableLights(true)
+        lightColor = 0xFFDB2777.toInt()
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        if (silent) {
+          setSound(null, null)
+          enableVibration(false)
+        } else if (importance == NotificationManager.IMPORTANCE_HIGH) {
+          enableVibration(true)
+        }
+      }
+      manager.createNotificationChannel(channel)
+
+      val launchIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)?.apply {
+        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+      val intId = baseId + ((notificationId?.hashCode() ?: title.hashCode()) and 0x0FFF)
+      val pendingIntent = launchIntent?.let {
+        PendingIntent.getActivity(
+          appContext,
+          intId,
+          it,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+      }
+
+      val builder = Notification.Builder(appContext, channelId)
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(Notification.BigTextStyle().bigText(body))
+        .setVisibility(Notification.VISIBILITY_PUBLIC)
+        .setColor(0xFFDB2777.toInt())
+        .setAutoCancel(true)
+      if (pendingIntent != null) {
+        builder.setContentIntent(pendingIntent)
+      }
+      manager.notify(intId, builder.build())
+    } catch (_: SecurityException) {
+      // Missing POST_NOTIFICATIONS permission
+    } catch (_: Exception) {
+      // Non-fatal
     }
   }
 

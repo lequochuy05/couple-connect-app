@@ -37,6 +37,8 @@ public class LocationRecordEntity extends BaseAuditableEntity {
 
     private Short batteryPercent;
 
+    private Boolean batteryCharging;
+
     private LocationSource source;
 
     private Instant recordedAt;
@@ -115,6 +117,14 @@ public class LocationRecordEntity extends BaseAuditableEntity {
 
     public void setBatteryPercent(Short batteryPercent) {
         this.batteryPercent = batteryPercent;
+    }
+
+    public Boolean getBatteryCharging() {
+        return batteryCharging;
+    }
+
+    public void setBatteryCharging(Boolean batteryCharging) {
+        this.batteryCharging = batteryCharging;
     }
 
     public LocationSource getSource() {

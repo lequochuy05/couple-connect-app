@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.coupleconnect.common.LocationSource;
 import com.coupleconnect.dto.response.LocationPointResponse;
 import com.coupleconnect.dto.response.NotificationResponse;
+import com.coupleconnect.dto.response.PartnerBatteryStatusResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.time.Instant;
@@ -59,9 +60,14 @@ class RealtimeLocationSocketHandlerTest {
                 false,
                 Instant.parse("2026-12-04T11:32:00Z")
         ));
+        handler.pushPartnerBattery(partnerId, new PartnerBatteryStatusResponse(
+                85,
+                true,
+                Instant.parse("2026-12-04T11:33:00Z")
+        ));
 
         ArgumentCaptor<TextMessage> captor = ArgumentCaptor.forClass(TextMessage.class);
-        verify(session, org.mockito.Mockito.times(4)).sendMessage(captor.capture());
+        verify(session, org.mockito.Mockito.times(5)).sendMessage(captor.capture());
 
         assertThat(captor.getAllValues().get(0).getPayload()).isEqualTo("PONG");
         String locJson = captor.getAllValues().get(1).getPayload();
@@ -78,5 +84,10 @@ class RealtimeLocationSocketHandlerTest {
         assertThat(wakeUpJson).contains("PARTNER_NOTIFICATION");
         assertThat(wakeUpJson).contains("WAKEUP_CALL");
         assertThat(wakeUpJson).contains("Dậy thôi nào!");
+
+        String batteryJson = captor.getAllValues().get(4).getPayload();
+        assertThat(batteryJson).contains("PARTNER_BATTERY_UPDATE");
+        assertThat(batteryJson).contains("85");
+        assertThat(batteryJson).contains("true");
     }
 }

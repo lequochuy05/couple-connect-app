@@ -5,7 +5,9 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/presentation/components/ErrorBoundary';
+import { AppUpdateModal } from '@/presentation/components/modals/AppUpdateModal';
 import {
+  useAppUpdateCheck,
   useAuthBootstrap,
   useFontScaleBootstrap,
   useOsPermissionSyncOnForeground,
@@ -18,6 +20,7 @@ function Bootstrapper() {
   useAuthBootstrap();
   useFontScaleBootstrap();
   useOsPermissionSyncOnForeground();
+  useAppUpdateCheck();
   return null;
 }
 
@@ -40,6 +43,7 @@ export default function RootLayout() {
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <Bootstrapper />
+          <AppUpdateModal />
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false }} />
         </QueryClientProvider>

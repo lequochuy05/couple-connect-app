@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from 'expo-modules-core';
+import { EventSubscription, requireOptionalNativeModule } from 'expo-modules-core';
 
 export type AlarmSoundKey = 'di_ngu' | 'thuc_day';
 
@@ -30,6 +30,32 @@ export interface NativeDailyUsageReport {
   apps: NativeAppUsageItem[];
 }
 
+export interface NativeInstalledAppVersion {
+  versionName: string;
+  versionCode: number;
+}
+
+export interface NativeApkDownloadProgress {
+  status: 'IDLE' | 'DOWNLOADING' | 'READY' | 'FAILED';
+  progressPercent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  errorMessage: string | null;
+}
+
+export interface NativeFcmNotificationPayload {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface NativeBatteryStatus {
+  batteryPercent: number | null;
+  batteryCharging: boolean | null;
+}
+
 interface ScreenTimeNativeModuleInterface {
   hasUsageAccessPermission(): Promise<boolean>;
   openUsageAccessSettings(): Promise<void>;
@@ -59,6 +85,20 @@ interface ScreenTimeNativeModuleInterface {
   ): Promise<boolean>;
   stopPartnerAlertService(): Promise<void>;
   markNotificationSeen(notificationId: string): Promise<boolean>;
+  getFcmToken(): Promise<string | null>;
+  syncFcmAuthContext(apiBaseUrl: string, accessToken: string, installationId: string): Promise<void>;
+  clearFcmAuthContext(): Promise<void>;
+  getInstalledAppVersion(): Promise<NativeInstalledAppVersion>;
+  canInstallUnknownApps(): Promise<boolean>;
+  openUnknownAppSourcesSettings(): Promise<void>;
+  startApkDownload(apkUrl: string): Promise<boolean>;
+  getApkDownloadProgress(): Promise<NativeApkDownloadProgress>;
+  installDownloadedApk(): Promise<'STARTED' | 'PERMISSION_REQUIRED' | 'FAILED'>;
+  getBatteryStatus(): Promise<NativeBatteryStatus>;
+  addListener?: (
+    eventName: 'onFcmPartnerNotification',
+    listener: (payload: NativeFcmNotificationPayload) => void,
+  ) => EventSubscription;
 }
 
 const nativeModule =
@@ -161,4 +201,90 @@ export async function stopPartnerAlertService(): Promise<void> {
 export async function markNotificationSeen(notificationId: string): Promise<boolean> {
   if (!nativeModule) return true;
   return nativeModule.markNotificationSeen(notificationId);
+}
+
+export async function getNativeFcmToken(): Promise<string | null> {
+  if (!nativeModule || typeof nativeModule.getFcmToken !== 'function') return null;
+  try {
+    return await nativeModule.getFcmToken();
+  } catch {
+    return null;
+  }
+}
+
+export async function syncNativeFcmAuthContext(
+  apiBaseUrl: string,
+  accessToken: string,
+  installationId: string,
+): Promise<void> {
+  if (!nativeModule || typeof nativeModule.syncFcmAuthContext !== 'function') return;
+  await nativeModule.syncFcmAuthContext(apiBaseUrl, accessToken, installationId);
+}
+
+export async function clearNativeFcmAuthContext(): Promise<void> {
+  if (!nativeModule || typeof nativeModule.clearFcmAuthContext !== 'function') return;
+  await nativeModule.clearFcmAuthContext();
+}
+
+export function subscribeFcmPartnerNotifications(
+  listener: (payload: NativeFcmNotificationPayload) => void,
+): () => void {
+  if (!nativeModule || typeof nativeModule.addListener !== 'function') {
+    return () => {};
+  }
+  const sub = nativeModule.addListener('onFcmPartnerNotification', listener);
+  return () => {
+    sub?.remove?.();
+  };
+}
+
+export async function getInstalledAppVersion(): Promise<NativeInstalledAppVersion> {
+  if (!nativeModule || typeof nativeModule.getInstalledAppVersion !== 'function') {
+    return { versionName: '0.3.0', versionCode: 3 };
+  }
+  return nativeModule.getInstalledAppVersion();
+}
+
+export async function canInstallUnknownApps(): Promise<boolean> {
+  if (!nativeModule || typeof nativeModule.canInstallUnknownApps !== 'function') return false;
+  return nativeModule.canInstallUnknownApps();
+}
+
+export async function openUnknownAppSourcesSettings(): Promise<void> {
+  if (!nativeModule || typeof nativeModule.openUnknownAppSourcesSettings !== 'function') return;
+  await nativeModule.openUnknownAppSourcesSettings();
+}
+
+export async function startApkDownload(apkUrl: string): Promise<boolean> {
+  if (!nativeModule || typeof nativeModule.startApkDownload !== 'function') return false;
+  return nativeModule.startApkDownload(apkUrl);
+}
+
+export async function getApkDownloadProgress(): Promise<NativeApkDownloadProgress> {
+  if (!nativeModule || typeof nativeModule.getApkDownloadProgress !== 'function') {
+    return {
+      status: 'FAILED',
+      progressPercent: 0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      errorMessage: 'Native updater unavailable',
+    };
+  }
+  return nativeModule.getApkDownloadProgress();
+}
+
+export async function installDownloadedApk(): Promise<'STARTED' | 'PERMISSION_REQUIRED' | 'FAILED'> {
+  if (!nativeModule || typeof nativeModule.installDownloadedApk !== 'function') return 'FAILED';
+  return nativeModule.installDownloadedApk();
+}
+
+export async function getBatteryStatus(): Promise<NativeBatteryStatus> {
+  if (!nativeModule || typeof nativeModule.getBatteryStatus !== 'function') {
+    return { batteryPercent: null, batteryCharging: null };
+  }
+  try {
+    return await nativeModule.getBatteryStatus();
+  } catch {
+    return { batteryPercent: null, batteryCharging: null };
+  }
 }

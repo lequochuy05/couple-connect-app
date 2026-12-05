@@ -2,21 +2,28 @@ import * as Notifications from 'expo-notifications';
 import { AppState, Platform, Vibration } from 'react-native';
 import {
   AlarmSoundKey,
+  clearNativeFcmAuthContext,
+  getNativeFcmToken,
   markNotificationSeen,
   postInsistentBedtimeNotification,
   startBedtimeAlarm,
   startPartnerAlertService,
   stopBedtimeAlarm as stopNativeBedtimeAlarm,
   stopPartnerAlertService,
+  subscribeFcmPartnerNotifications,
+  syncNativeFcmAuthContext,
 } from '@modules/screen-time';
-import { PartnerAlarmKind } from '@/domain/entities/models';
+import { NotificationItem, PartnerAlarmKind } from '@/domain/entities/models';
 import { OsPermissionStatus } from '@/shared/constants/telemetry';
 
 export const BEDTIME_CHANNEL_ID = 'bedtime-reminders-di-ngu-v3';
 export const WAKEUP_CHANNEL_ID = 'wakeup-calls-thuc-day-v1';
+export const LOVE_PING_CHANNEL_ID = 'couple-love-pings-v1';
+export const GEOFENCE_ALERT_CHANNEL_ID = 'partner-geofence-alerts-v1';
 export const BEDTIME_SOUND_FILE = 'di_ngu.m4a';
 export const WAKEUP_SOUND_FILE = 'thuc_day.m4a';
 export const BEDTIME_VIBRATION_PATTERN = [0, 750, 220, 750, 220, 1000, 300];
+export const HEARTBEAT_VIBRATION_PATTERN = [0, 70, 90, 120];
 let handlerConfigured = false;
 const readyChannels = new Set<string>();
 
@@ -80,6 +87,70 @@ export class NotificationPermissionAdapter {
     } catch {
       return false;
     }
+  }
+
+  async getFcmToken(): Promise<string | null> {
+    if (Platform.OS !== 'android') {
+      return null;
+    }
+    try {
+      const nativeToken = await getNativeFcmToken();
+      if (nativeToken && nativeToken.trim()) {
+        return nativeToken.trim();
+      }
+    } catch {
+      // Try Expo PushTokenManager fallback below
+    }
+    try {
+      if (typeof Notifications.getDevicePushTokenAsync === 'function') {
+        const tokenObj = await Notifications.getDevicePushTokenAsync();
+        if (typeof tokenObj?.data === 'string' && tokenObj.data.trim()) {
+          return tokenObj.data.trim();
+        }
+      }
+    } catch {
+      // Expected when google-services.json has not been bundled yet
+    }
+    return null;
+  }
+
+  async syncFcmAuthContext(
+    apiBaseUrl: string,
+    accessToken: string,
+    installationId: string,
+  ): Promise<void> {
+    if (Platform.OS !== 'android') return;
+    try {
+      await syncNativeFcmAuthContext(apiBaseUrl, accessToken, installationId);
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async clearFcmAuthContext(): Promise<void> {
+    if (Platform.OS !== 'android') return;
+    try {
+      await clearNativeFcmAuthContext();
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  subscribeFcmNotifications(onNotification: (item: NotificationItem) => void): () => void {
+    if (Platform.OS !== 'android') {
+      return () => {};
+    }
+    return subscribeFcmPartnerNotifications((payload) => {
+      if (!payload?.title && !payload?.body) return;
+      onNotification({
+        id: payload.id || `${Date.now()}`,
+        type: payload.type || 'GENERAL',
+        title: payload.title || 'Thông báo từ người thương',
+        body: payload.body || '',
+        read: false,
+        createdAt: payload.createdAt || new Date().toISOString(),
+      });
+    });
   }
 
   async ensureAlarmChannel(kind: PartnerAlarmKind = 'BEDTIME'): Promise<void> {
@@ -219,6 +290,129 @@ export class NotificationPermissionAdapter {
     }
     try {
       Vibration?.cancel?.();
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  /**
+   * Soft heartbeat vibration and gentle non-intrusive notification for 1-tap love pings.
+   */
+  async triggerGentleLovePing(
+    title: string,
+    body: string,
+    notificationId?: string,
+  ): Promise<void> {
+    ensureNotificationHandler();
+    if (Platform.OS === 'android' && notificationId) {
+      try {
+        const isNew = await markNotificationSeen(notificationId);
+        if (!isNew) {
+          return;
+        }
+      } catch {
+        // Proceed if native dedupe check is unavailable
+      }
+    }
+    try {
+      Vibration?.vibrate?.(HEARTBEAT_VIBRATION_PATTERN, false);
+    } catch {
+      // Non-fatal if vibrator unavailable
+    }
+
+    if (AppState?.currentState === 'active') {
+      return;
+    }
+
+    try {
+      const current = await Notifications.getPermissionsAsync();
+      if (current.status !== 'granted') {
+        return;
+      }
+      if (Platform.OS === 'android' && !readyChannels.has(LOVE_PING_CHANNEL_ID)) {
+        if (typeof Notifications.setNotificationChannelAsync === 'function') {
+          await Notifications.setNotificationChannelAsync(LOVE_PING_CHANNEL_ID, {
+            name: 'Nhắn yêu nhẹ nhàng',
+            importance:
+              Notifications.AndroidImportance?.DEFAULT ??
+              Notifications.AndroidImportance?.MAX ??
+              3,
+            enableVibrate: false,
+            enableLights: true,
+            lightColor: '#db2777',
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+          readyChannels.add(LOVE_PING_CHANNEL_ID);
+        }
+      }
+      if (typeof Notifications.scheduleNotificationAsync === 'function') {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title,
+            body,
+            sound: false,
+            ...(Platform.OS === 'android' ? { channelId: LOVE_PING_CHANNEL_ID } : {}),
+          },
+          trigger: null,
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  /**
+   * Heads-up notification when partner arrives at or leaves a registered geofence zone.
+   */
+  async showGeofenceNotification(
+    title: string,
+    body: string,
+    notificationId?: string,
+  ): Promise<void> {
+    ensureNotificationHandler();
+    if (Platform.OS === 'android' && notificationId) {
+      try {
+        const isNew = await markNotificationSeen(notificationId);
+        if (!isNew) {
+          return;
+        }
+      } catch {
+        // Proceed if native dedupe check is unavailable
+      }
+    }
+
+    try {
+      const current = await Notifications.getPermissionsAsync();
+      if (current.status !== 'granted') {
+        return;
+      }
+      if (Platform.OS === 'android' && !readyChannels.has(GEOFENCE_ALERT_CHANNEL_ID)) {
+        if (typeof Notifications.setNotificationChannelAsync === 'function') {
+          await Notifications.setNotificationChannelAsync(GEOFENCE_ALERT_CHANNEL_ID, {
+            name: 'Cảnh báo Vùng an toàn',
+            importance:
+              Notifications.AndroidImportance?.HIGH ??
+              Notifications.AndroidImportance?.MAX ??
+              4,
+            enableVibrate: true,
+            enableLights: true,
+            lightColor: '#db2777',
+            lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+          readyChannels.add(GEOFENCE_ALERT_CHANNEL_ID);
+        }
+      }
+      if (typeof Notifications.scheduleNotificationAsync === 'function') {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title,
+            body,
+            sound: true,
+            ...(Platform.OS === 'android' ? { channelId: GEOFENCE_ALERT_CHANNEL_ID } : {}),
+          },
+          trigger: null,
+        });
+      }
     } catch {
       // Non-fatal
     }

@@ -2,6 +2,7 @@ package com.coupleconnect.controller;
 
 import com.coupleconnect.dto.request.AcceptInvitationRequest;
 import com.coupleconnect.dto.request.CreateInvitationRequest;
+import com.coupleconnect.dto.request.UpdateRelationshipAnniversaryRequest;
 import com.coupleconnect.dto.response.CouplePairResponse;
 import com.coupleconnect.dto.response.InvitationResponse;
 import com.coupleconnect.security.UserPrincipal;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -66,6 +68,14 @@ public class CoupleController {
     @GetMapping("/me")
     public ResponseEntity<CouplePairResponse> getMyCouple(@AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(coupleService.getMyCouple(principal.getUserId()));
+    }
+
+    @PutMapping("/me/anniversary")
+    public ResponseEntity<CouplePairResponse> updateRelationshipAnniversary(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody UpdateRelationshipAnniversaryRequest request
+    ) {
+        return ResponseEntity.ok(coupleService.updateRelationshipAnniversary(principal.getUserId(), request));
     }
 
     @DeleteMapping("/me")

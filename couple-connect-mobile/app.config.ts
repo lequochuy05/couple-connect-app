@@ -1,10 +1,14 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ExpoConfig, ConfigContext } from 'expo/config';
+
+const rootGoogleServicesPath = path.resolve(__dirname, 'google-services.json');
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Couple Connect',
   slug: 'couple-connect',
-  version: '0.1.0',
+  version: '0.3.0',
   scheme: 'coupleconnect',
   orientation: 'portrait',
   userInterfaceStyle: 'light',
@@ -16,7 +20,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'com.coupleconnect.app',
-    versionCode: 1,
+    versionCode: 3,
+    ...(fs.existsSync(rootGoogleServicesPath) ? { googleServicesFile: './google-services.json' } : {}),
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#f9a8c4',
@@ -35,6 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'USE_FULL_SCREEN_INTENT',
       'WAKE_LOCK',
       'VIBRATE',
+      'REQUEST_INSTALL_PACKAGES',
       'android.permission.PACKAGE_USAGE_STATS',
     ],
     config: {

@@ -1,5 +1,6 @@
 import {
   ActivityRepository,
+  AppUpdateRepository,
   AuthRepository,
   CoupleRepository,
   DashboardRepository,
@@ -13,10 +14,12 @@ import {
   BatchSyncAck,
   CouplePair,
   CreateGeofenceInput,
+  Geofence,
   LocalOsPermissionsSnapshot,
   LocationPoint,
   NotificationItem,
   PartnerAlarmKind,
+  PartnerBatteryStatus,
   PrivacySettings,
   RegisteredDevice,
   SleepSchedule,
@@ -31,13 +34,16 @@ import {
 import { SqliteClient } from '@/infrastructure/database/SqliteClient';
 import {
   AdaptiveLocationTracker,
+  CapturedLocationSample,
   setBackgroundLocationListener,
+  setGeofenceWakeListener,
 } from '@/infrastructure/location/AdaptiveLocationTracker';
 import { DeviceInfoAdapter } from '@/infrastructure/native/DeviceInfoAdapter';
 import { SecureTokenStorage } from '@/infrastructure/native/SecureTokenStorage';
 import { NotificationPermissionAdapter } from '@/infrastructure/notifications/NotificationPermissionAdapter';
 import { RealtimeLocationClient } from '@/infrastructure/realtime/RealtimeLocationClient';
 import { ScreenTimeNativeAdapter } from '@/infrastructure/screen-time/ScreenTimeNativeAdapter';
+import { ApkUpdateNativeAdapter } from '@/infrastructure/updates/ApkUpdateNativeAdapter';
 import { AppError } from '@/shared/errors/AppError';
 import { getAppEnvironment } from '@/shared/config/env';
 import { TelemetryStatus } from '@/shared/constants/telemetry';
@@ -65,6 +71,7 @@ export class AuthRepositoryImpl implements AuthRepository {
     private readonly tokenStorage: SecureTokenStorage,
     private readonly sqlite: SqliteClient,
     private readonly deviceInfo: DeviceInfoAdapter,
+    private readonly notificationPerm?: NotificationPermissionAdapter,
   ) {}
 
   async restoreSession(): Promise<{ user: UserProfile; deviceId: string | null } | null> {
@@ -120,6 +127,11 @@ export class AuthRepositoryImpl implements AuthRepository {
   async logout(): Promise<void> {
     const refreshToken = await this.tokenStorage.getRefreshToken();
     try {
+      const descriptor = await this.deviceInfo.getDeviceDescriptor().catch(() => null);
+      if (descriptor) {
+        await this.api.clearDeviceFcmToken(descriptor.installationId).catch(() => {});
+      }
+      await this.notificationPerm?.clearFcmAuthContext().catch(() => {});
       if (refreshToken) {
         await this.api.logout(refreshToken);
       }
@@ -143,6 +155,7 @@ export class AuthRepositoryImpl implements AuthRepository {
 
   async registerCurrentDevice(): Promise<RegisteredDevice> {
     const descriptor = await this.deviceInfo.getDeviceDescriptor();
+    const fcmToken = (await this.notificationPerm?.getFcmToken().catch(() => null)) ?? null;
     const device = await this.api.registerDevice({
       installationId: descriptor.installationId,
       deviceName: descriptor.deviceName,
@@ -150,8 +163,16 @@ export class AuthRepositoryImpl implements AuthRepository {
       model: descriptor.model,
       androidSdk: descriptor.androidSdk,
       appVersion: descriptor.appVersion,
-      fcmToken: null,
+      fcmToken,
     });
+    const accessToken = await this.tokenStorage.getAccessToken();
+    if (accessToken) {
+      await this.notificationPerm?.syncFcmAuthContext(
+        getAppEnvironment().apiBaseUrl,
+        accessToken,
+        descriptor.installationId,
+      );
+    }
     await this.sqlite.setMeta(META_DEVICE_ID, device.id);
     return device;
   }
@@ -188,6 +209,10 @@ export class CoupleRepositoryImpl implements CoupleRepository {
       }
       throw error;
     }
+  }
+
+  updateAnniversary(relationshipStartedAt: string): Promise<CouplePair> {
+    return this.api.updateRelationshipAnniversary(relationshipStartedAt);
   }
 
   async disconnect(): Promise<void> {
@@ -288,7 +313,41 @@ export class LocationRepositoryImpl implements LocationRepository {
     private readonly tokenStorage?: SecureTokenStorage,
     private readonly realtimeClient?: RealtimeLocationClient,
     private readonly onBackgroundWake?: (deviceId: string) => Promise<void>,
+    private readonly deviceInfo?: DeviceInfoAdapter,
   ) {}
+
+  private async readBatterySnapshot(): Promise<{
+    batteryPercent: number | null;
+    batteryCharging: boolean | null;
+  }> {
+    if (!this.deviceInfo) {
+      return { batteryPercent: null, batteryCharging: null };
+    }
+    return this.deviceInfo
+      .getBatteryStatus()
+      .catch(() => ({ batteryPercent: null, batteryCharging: null }));
+  }
+
+  private async enqueueLocationSample(
+    deviceId: string,
+    sample: CapturedLocationSample,
+    battery: { batteryPercent: number | null; batteryCharging: boolean | null },
+  ): Promise<void> {
+    await this.sqlite.enqueueLocation({
+      client_record_id: createUuidV4Fallback(),
+      device_id: deviceId,
+      latitude: sample.latitude,
+      longitude: sample.longitude,
+      accuracy_meters: sample.accuracyMeters,
+      altitude_meters: sample.altitudeMeters,
+      speed_mps: sample.speedMps,
+      battery_percent: battery.batteryPercent,
+      battery_charging:
+        battery.batteryCharging == null ? null : battery.batteryCharging ? 1 : 0,
+      source: sample.source,
+      recorded_at: sample.recordedAtIso,
+    });
+  }
 
   getLatestLocations() {
     return this.api.getLatestLocations();
@@ -299,19 +358,11 @@ export class LocationRepositoryImpl implements LocationRepository {
   }
 
   async captureAndSyncCurrentLocation(deviceId: string): Promise<BatchSyncAck> {
-    const sample = await this.locationTracker.captureCurrentLocation();
-    await this.sqlite.enqueueLocation({
-      client_record_id: createUuidV4Fallback(),
-      device_id: deviceId,
-      latitude: sample.latitude,
-      longitude: sample.longitude,
-      accuracy_meters: sample.accuracyMeters,
-      altitude_meters: sample.altitudeMeters,
-      speed_mps: sample.speedMps,
-      battery_percent: null,
-      source: sample.source,
-      recorded_at: sample.recordedAtIso,
-    });
+    const [sample, battery] = await Promise.all([
+      this.locationTracker.captureCurrentLocation(),
+      this.readBatterySnapshot(),
+    ]);
+    await this.enqueueLocationSample(deviceId, sample, battery);
     return this.flushPendingQueue();
   }
 
@@ -351,19 +402,8 @@ export class LocationRepositoryImpl implements LocationRepository {
       lastSyncedLat = sample.latitude;
       lastSyncedLon = sample.longitude;
 
-      this.sqlite
-        .enqueueLocation({
-          client_record_id: createUuidV4Fallback(),
-          device_id: deviceId,
-          latitude: sample.latitude,
-          longitude: sample.longitude,
-          accuracy_meters: sample.accuracyMeters,
-          altitude_meters: sample.altitudeMeters,
-          speed_mps: sample.speedMps,
-          battery_percent: null,
-          source: sample.source,
-          recorded_at: sample.recordedAtIso,
-        })
+      this.readBatterySnapshot()
+        .then((battery) => this.enqueueLocationSample(deviceId, sample, battery))
         .then(() => this.flushPendingQueue())
         .then(() => {
           onSynced?.();
@@ -381,6 +421,7 @@ export class LocationRepositoryImpl implements LocationRepository {
     onPartnerLocation: (point: LocationPoint) => void,
     onStatusChange?: (connected: boolean) => void,
     onPartnerNotification?: (item: NotificationItem) => void,
+    onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
   ): Promise<() => void> {
     if (!this.tokenStorage || !this.realtimeClient) {
       return () => {};
@@ -393,7 +434,29 @@ export class LocationRepositoryImpl implements LocationRepository {
     return this.realtimeClient.connect(token, {
       onPartnerLocation,
       onPartnerNotification,
+      onPartnerBattery,
       onConnectionChange: onStatusChange,
+    });
+  }
+
+  async syncDeviceTelemetry(input?: {
+    batteryPercent: number | null;
+    batteryCharging: boolean | null;
+  }): Promise<PartnerBatteryStatus | null> {
+    if (!this.deviceInfo) {
+      return null;
+    }
+    const [descriptor, battery] = await Promise.all([
+      this.deviceInfo.getDeviceDescriptor().catch(() => null),
+      input ? Promise.resolve(input) : this.readBatterySnapshot(),
+    ]);
+    if (!descriptor) {
+      return null;
+    }
+    return this.api.updateDeviceTelemetry({
+      installationId: descriptor.installationId,
+      batteryPercent: battery.batteryPercent,
+      batteryCharging: battery.batteryCharging,
     });
   }
 
@@ -413,19 +476,9 @@ export class LocationRepositoryImpl implements LocationRepository {
     }
 
     setBackgroundLocationListener(async (samples) => {
+      const battery = await this.readBatterySnapshot();
       for (const sample of samples) {
-        await this.sqlite.enqueueLocation({
-          client_record_id: createUuidV4Fallback(),
-          device_id: deviceId,
-          latitude: sample.latitude,
-          longitude: sample.longitude,
-          accuracy_meters: sample.accuracyMeters,
-          altitude_meters: sample.altitudeMeters,
-          speed_mps: sample.speedMps,
-          battery_percent: null,
-          source: sample.source,
-          recorded_at: sample.recordedAtIso,
-        });
+        await this.enqueueLocationSample(deviceId, sample, battery);
       }
       await this.flushPendingQueue().catch(() => {});
       await this.onBackgroundWake?.(deviceId).catch(() => {});
@@ -436,6 +489,35 @@ export class LocationRepositoryImpl implements LocationRepository {
       await this.locationTracker.startBackgroundTracking('BACKGROUND_MOVING');
     }
     return true;
+  }
+
+  async syncGeofencesToOs(
+    geofences: Geofence[],
+    onGeofenceWake?: () => Promise<void>,
+  ): Promise<void> {
+    const active = geofences.filter((g) => g.active);
+    const perms = await this.locationTracker.getPermissionStatus().catch(() => ({
+      foregroundGranted: false,
+      backgroundGranted: false,
+    }));
+    if (!perms.foregroundGranted || !perms.backgroundGranted || active.length === 0) {
+      setGeofenceWakeListener(null);
+      await this.locationTracker.registerGeofences([]).catch(() => {});
+      return;
+    }
+    setGeofenceWakeListener(onGeofenceWake ?? null);
+    await this.locationTracker
+      .registerGeofences(
+        active.slice(0, 50).map((f) => ({
+          identifier: f.id,
+          latitude: f.latitude,
+          longitude: f.longitude,
+          radius: Math.max(100, f.radiusMeters),
+          notifyOnEnter: f.notifyOnEnter,
+          notifyOnExit: f.notifyOnExit,
+        })),
+      )
+      .catch(() => {});
   }
 
   async flushPendingQueue(): Promise<BatchSyncAck> {
@@ -452,6 +534,8 @@ export class LocationRepositoryImpl implements LocationRepository {
       altitudeMeters: row.altitude_meters,
       speedMps: row.speed_mps,
       batteryPercent: row.battery_percent,
+      batteryCharging:
+        row.battery_charging == null ? null : row.battery_charging === 1,
       source: row.source as LocationSamplePayload['source'],
       recordedAt: row.recorded_at,
     }));
@@ -595,6 +679,7 @@ export class NotificationRepositoryImpl implements NotificationRepository {
     private readonly api: CoupleConnectApiClient,
     private readonly notificationPerm?: NotificationPermissionAdapter,
     private readonly tokenStorage?: SecureTokenStorage,
+    private readonly deviceInfo?: DeviceInfoAdapter,
   ) {}
 
   listNotifications(page = 0, size = 20) {
@@ -621,8 +706,20 @@ export class NotificationRepositoryImpl implements NotificationRepository {
     return this.api.sendWakeUpCall(message);
   }
 
+  sendLovePing(message: string) {
+    return this.api.sendLovePing(message);
+  }
+
   async presentLocalAlert(title: string, body: string) {
     await this.notificationPerm?.presentLocalNotification(title, body);
+  }
+
+  async triggerGentleLovePing(title: string, body: string, notificationId?: string) {
+    await this.notificationPerm?.triggerGentleLovePing(title, body, notificationId);
+  }
+
+  async showGeofenceAlert(title: string, body: string, notificationId?: string) {
+    await this.notificationPerm?.showGeofenceNotification(title, body, notificationId);
   }
 
   async triggerBedtimeAlarm(
@@ -658,5 +755,83 @@ export class NotificationRepositoryImpl implements NotificationRepository {
 
   async stopBackgroundAlertListener() {
     await this.notificationPerm?.stopBackgroundAlertListener();
+  }
+
+  async syncPushToken() {
+    if (!this.notificationPerm || !this.deviceInfo) {
+      return;
+    }
+    const [descriptor, accessToken, fcmToken] = await Promise.all([
+      this.deviceInfo.getDeviceDescriptor().catch(() => null),
+      this.tokenStorage?.getAccessToken().catch(() => null) ?? Promise.resolve(null),
+      this.notificationPerm.getFcmToken().catch(() => null),
+    ]);
+    if (!descriptor || !accessToken) {
+      return;
+    }
+    const env = getAppEnvironment();
+    await this.notificationPerm.syncFcmAuthContext(
+      env.apiBaseUrl,
+      accessToken,
+      descriptor.installationId,
+    );
+    if (fcmToken) {
+      try {
+        await this.api.updateDeviceFcmToken({
+          installationId: descriptor.installationId,
+          fcmToken,
+        });
+      } catch {
+        await this.api
+          .registerDevice({
+            installationId: descriptor.installationId,
+            deviceName: descriptor.deviceName,
+            manufacturer: descriptor.manufacturer,
+            model: descriptor.model,
+            androidSdk: descriptor.androidSdk,
+            appVersion: descriptor.appVersion,
+            fcmToken,
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
+  async clearPushToken() {
+    await this.notificationPerm?.clearFcmAuthContext().catch(() => {});
+  }
+
+  subscribeFcmNotifications(onNotification: (item: NotificationItem) => void) {
+    if (!this.notificationPerm) {
+      return () => {};
+    }
+    return this.notificationPerm.subscribeFcmNotifications(onNotification);
+  }
+}
+
+export class AppUpdateRepositoryImpl implements AppUpdateRepository {
+  constructor(
+    private readonly api: CoupleConnectApiClient,
+    private readonly apkUpdater: ApkUpdateNativeAdapter,
+  ) {}
+
+  getInstalledVersion() {
+    return this.apkUpdater.getInstalledVersion();
+  }
+
+  fetchLatestRelease() {
+    return this.api.getLatestAppVersion();
+  }
+
+  startDownload(apkUrl: string) {
+    return this.apkUpdater.startDownload(apkUrl);
+  }
+
+  getDownloadProgress() {
+    return this.apkUpdater.getDownloadProgress();
+  }
+
+  installDownloadedApk() {
+    return this.apkUpdater.installDownloadedApk();
   }
 }

@@ -43,6 +43,7 @@ export interface CouplePair {
   pairId: string;
   status: 'ACTIVE' | 'DISCONNECTED';
   pairedAt: string;
+  relationshipStartedAt?: string | null;
   partner: UserProfile;
   selfPermissions: SharingStatusSummary;
   partnerPermissions: SharingStatusSummary;
@@ -88,12 +89,19 @@ export interface LocationPoint {
   recordedAt: string;
 }
 
+export interface PartnerBatteryStatus {
+  batteryPercent: number | null;
+  batteryCharging: boolean | null;
+  updatedAt: string | null;
+}
+
 export interface LatestLocations {
   selfStatus: TelemetryStatus;
   selfLocation: LocationPoint | null;
   partnerStatus: TelemetryStatus;
   partnerLocation: LocationPoint | null;
   distanceMeters: number | null;
+  partnerBattery?: PartnerBatteryStatus | null;
 }
 
 export interface LocationHistory {
@@ -209,6 +217,8 @@ export interface NotificationPreferences {
 
 export interface CoupleDashboard {
   paired: boolean;
+  relationshipStartedAt?: string | null;
+  partnerBattery?: PartnerBatteryStatus | null;
   locations: LatestLocations;
   screenTimeToday: DailyScreenTime;
   nighttimeLatest: CoupleActivityComparison;
@@ -229,4 +239,32 @@ export interface LocalOsPermissionsSnapshot {
   locationForegroundStatus: OsPermissionStatus;
   locationBackgroundStatus: OsPermissionStatus;
   notificationsStatus: OsPermissionStatus;
+}
+
+export interface InstalledAppVersion {
+  versionName: string;
+  versionCode: number;
+}
+
+export interface AppVersionRelease {
+  latestVersionCode: number;
+  latestVersionName: string;
+  apkUrl: string | null;
+  releaseNotes: string | null;
+  mandatory: boolean;
+  publishedAt: string | null;
+}
+
+export interface ApkDownloadProgress {
+  status: 'IDLE' | 'DOWNLOADING' | 'READY' | 'FAILED';
+  progressPercent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  errorMessage: string | null;
+}
+
+export interface AppUpdateCheckResult {
+  updateAvailable: boolean;
+  current: InstalledAppVersion;
+  latest: AppVersionRelease;
 }

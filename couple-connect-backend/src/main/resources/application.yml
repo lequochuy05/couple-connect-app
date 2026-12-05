@@ -22,6 +22,13 @@ app:
   fcm:
     enabled: ${FCM_ENABLED:false}
     credentials-json: ${FIREBASE_CREDENTIALS_JSON:}
+  release:
+    version-code: ${APP_VERSION_CODE:0}
+    version-name: ${APP_VERSION_NAME:}
+    apk-url: ${APP_APK_URL:}
+    release-notes: ${APP_RELEASE_NOTES:}
+    mandatory: ${APP_FORCE_UPDATE:false}
+    github-repo: ${APP_GITHUB_REPO:lequochuy05/couple-connect-app}
 
 springdoc:
   swagger-ui:

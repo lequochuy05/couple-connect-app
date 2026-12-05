@@ -18,6 +18,7 @@ export interface QueuedLocationRow {
   altitude_meters: number | null;
   speed_mps: number | null;
   battery_percent: number | null;
+  battery_charging?: number | null;
   source: string;
   recorded_at: string;
   sync_status: 'PENDING' | 'FAILED';
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS local_location_queue (
   altitude_meters REAL,
   speed_mps REAL,
   battery_percent INTEGER,
+  battery_charging INTEGER,
   source TEXT NOT NULL,
   recorded_at TEXT NOT NULL,
   sync_status TEXT NOT NULL DEFAULT 'PENDING',
@@ -93,6 +95,11 @@ export class SqliteClient {
       };
     }
     await db.execAsync(MIGRATION_V1_SQL);
+    try {
+      await db.execAsync('ALTER TABLE local_location_queue ADD COLUMN battery_charging INTEGER');
+    } catch {
+      // Column already exists on initialized schema
+    }
     return db;
   }
 
@@ -100,8 +107,8 @@ export class SqliteClient {
     const db = await this.getDb();
     await db.runAsync(
       `INSERT OR IGNORE INTO local_location_queue
-       (client_record_id, device_id, latitude, longitude, accuracy_meters, altitude_meters, speed_mps, battery_percent, source, recorded_at, sync_status, retry_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0)`,
+       (client_record_id, device_id, latitude, longitude, accuracy_meters, altitude_meters, speed_mps, battery_percent, battery_charging, source, recorded_at, sync_status, retry_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0)`,
       [
         row.client_record_id,
         row.device_id,
@@ -111,6 +118,7 @@ export class SqliteClient {
         row.altitude_meters,
         row.speed_mps,
         row.battery_percent,
+        row.battery_charging ?? null,
         row.source,
         row.recorded_at,
       ],

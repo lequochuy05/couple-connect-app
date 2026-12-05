@@ -7,8 +7,10 @@ import { SecureTokenStorage } from '@/infrastructure/native/SecureTokenStorage';
 import { NotificationPermissionAdapter } from '@/infrastructure/notifications/NotificationPermissionAdapter';
 import { RealtimeLocationClient } from '@/infrastructure/realtime/RealtimeLocationClient';
 import { ScreenTimeNativeAdapter } from '@/infrastructure/screen-time/ScreenTimeNativeAdapter';
+import { ApkUpdateNativeAdapter } from '@/infrastructure/updates/ApkUpdateNativeAdapter';
 import {
   ActivityRepositoryImpl,
+  AppUpdateRepositoryImpl,
   AuthRepositoryImpl,
   CoupleRepositoryImpl,
   DashboardRepositoryImpl,
@@ -19,6 +21,7 @@ import {
 } from '@/data/repositories/RepositoriesImpl';
 import {
   ActivityUseCases,
+  AppUpdateUseCases,
   AuthUseCases,
   CoupleUseCases,
   DashboardUseCases,
@@ -41,6 +44,7 @@ export interface AppContainer {
   activityUseCases: ActivityUseCases;
   dashboardUseCases: DashboardUseCases;
   notificationUseCases: NotificationUseCases;
+  appUpdateUseCases: AppUpdateUseCases;
 }
 
 let singletonContainer: AppContainer | null = null;
@@ -56,8 +60,15 @@ export function getAppContainer(): AppContainer {
     const screenTimeNative = new ScreenTimeNativeAdapter();
     const notificationPerm = new NotificationPermissionAdapter();
     const realtimeClient = new RealtimeLocationClient();
+    const apkUpdateNative = new ApkUpdateNativeAdapter();
 
-    const authRepo = new AuthRepositoryImpl(apiClient, tokenStorage, sqliteClient, deviceInfo);
+    const authRepo = new AuthRepositoryImpl(
+      apiClient,
+      tokenStorage,
+      sqliteClient,
+      deviceInfo,
+      notificationPerm,
+    );
     const coupleRepo = new CoupleRepositoryImpl(apiClient, sqliteClient);
     const privacyRepo = new PrivacyRepositoryImpl(
       apiClient,
@@ -92,9 +103,16 @@ export function getAppContainer(): AppContainer {
         await screenTimeRepo.collectAndSyncDeviceUsage(deviceId, schedule);
         lastBgScreenTimeSyncMs = Date.now();
       },
+      deviceInfo,
     );
     const dashboardRepo = new DashboardRepositoryImpl(apiClient);
-    const notificationRepo = new NotificationRepositoryImpl(apiClient, notificationPerm, tokenStorage);
+    const notificationRepo = new NotificationRepositoryImpl(
+      apiClient,
+      notificationPerm,
+      tokenStorage,
+      deviceInfo,
+    );
+    const appUpdateRepo = new AppUpdateRepositoryImpl(apiClient, apkUpdateNative);
 
     singletonContainer = {
       tokenStorage,
@@ -109,6 +127,7 @@ export function getAppContainer(): AppContainer {
       activityUseCases: new ActivityUseCases(activityRepo),
       dashboardUseCases: new DashboardUseCases(dashboardRepo),
       notificationUseCases: new NotificationUseCases(notificationRepo),
+      appUpdateUseCases: new AppUpdateUseCases(appUpdateRepo),
     };
   }
   return singletonContainer;

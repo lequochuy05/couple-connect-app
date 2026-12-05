@@ -49,6 +49,7 @@ describe('Domain Value Objects & UseCases', () => {
       }),
       rejectInvitation: jest.fn(),
       getMyCouple: jest.fn(),
+      updateAnniversary: jest.fn(),
       disconnect: jest.fn(),
     };
 

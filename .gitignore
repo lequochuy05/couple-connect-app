@@ -3,38 +3,70 @@
 Thumbs.db
 *.tmp
 *.swp
+*.swo
+*.bak
+*.orig
 .vscode/
 .idea/
 
-# Environment & Secrets (never commit credentials)
+# Environment & Secrets (never commit credentials or signing keys)
 .env
 .env.*
 !.env.example
 google-services.json
+GoogleService-Info.plist
 firebase-service-account*.json
+*firebase-adminsdk*.json
+*service-account*.json
 *.keystore
 *.jks
 *.p8
 *.p12
+*.pem
+*.key
 
 # Node / Expo / React Native
 node_modules/
 .expo/
 .expo-shared/
+.metro-health-check*
 dist/
 build/
+web-build/
 coverage/
 couple-connect-mobile/android/
 couple-connect-mobile/ios/
 *.tsbuildinfo
+*.jsbundle
+*.map
 
-# Java / Maven / Gradle / Kotlin
+# Mobile / Binary Artifacts (attach release APKs via GitHub Releases)
+*.apk
+*.aab
+*.apks
+*.ipa
+
+# Java / Maven / Gradle / Kotlin / Android Native
 target/
 .gradle/
+.cxx/
+.kotlin/
+local.properties
+*.hprof
 *.class
 *.jar
 *.iml
 couple-connect-mobile/modules/**/build/
+
+# Local SQLite & Temp Test Artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+junit.xml
+test-results/
+.cache/
 
 # Logs
 *.log

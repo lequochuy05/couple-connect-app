@@ -1,5 +1,6 @@
 import {
   buildRealtimeWsUrl,
+  parsePartnerBatteryMessage,
   parsePartnerLocationMessage,
   parsePartnerNotificationMessage,
   RealtimeLocationClient,
@@ -60,11 +61,13 @@ describe('RealtimeLocationClient', () => {
       const client = new RealtimeLocationClient();
       const onPartnerLocation = jest.fn();
       const onPartnerNotification = jest.fn();
+      const onPartnerBattery = jest.fn();
       const onConnectionChange = jest.fn();
 
       const disconnect = client.connect('jwt-token', {
         onPartnerLocation,
         onPartnerNotification,
+        onPartnerBattery,
         onConnectionChange,
       });
       expect(global.WebSocket).toHaveBeenCalledWith(expect.stringContaining('token=jwt-token'));
@@ -103,6 +106,26 @@ describe('RealtimeLocationClient', () => {
       expect(onPartnerNotification).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'notif-1', type: 'BEDTIME_REMINDER' }),
       );
+
+      const batteryRaw = JSON.stringify({
+        type: 'PARTNER_BATTERY_UPDATE',
+        battery: {
+          batteryPercent: 72,
+          batteryCharging: true,
+          updatedAt: '2026-12-05T02:15:00Z',
+        },
+      });
+      expect(parsePartnerBatteryMessage(batteryRaw)).toEqual({
+        batteryPercent: 72,
+        batteryCharging: true,
+        updatedAt: '2026-12-05T02:15:00Z',
+      });
+      createdInstance.onmessage?.({ data: batteryRaw });
+      expect(onPartnerBattery).toHaveBeenCalledWith({
+        batteryPercent: 72,
+        batteryCharging: true,
+        updatedAt: '2026-12-05T02:15:00Z',
+      });
 
       disconnect();
       expect(closeMock).toHaveBeenCalledTimes(1);

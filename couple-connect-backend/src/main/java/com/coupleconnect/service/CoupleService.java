@@ -2,8 +2,10 @@ package com.coupleconnect.service;
 
 import com.coupleconnect.common.CoupleStatus;
 import com.coupleconnect.common.InvitationStatus;
+import com.coupleconnect.common.TimezoneUtil;
 import com.coupleconnect.dto.request.AcceptInvitationRequest;
 import com.coupleconnect.dto.request.CreateInvitationRequest;
+import com.coupleconnect.dto.request.UpdateRelationshipAnniversaryRequest;
 import com.coupleconnect.dto.response.CouplePairResponse;
 import com.coupleconnect.dto.response.InvitationResponse;
 import com.coupleconnect.entity.CoupleInvitationEntity;
@@ -20,6 +22,8 @@ import com.coupleconnect.repository.UserRepository;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -191,6 +195,36 @@ public class CoupleService {
         CouplePairEntity pair = authorizationService.requireActivePair(userId);
         return buildPairResponse(pair, userId);
     }
+
+    public CouplePairResponse updateRelationshipAnniversary(
+            UUID userId,
+            UpdateRelationshipAnniversaryRequest request
+    ) {
+        CouplePairEntity pair = authorizationService.requireActivePair(userId);
+        UserEntity actor = userService.requireActiveUser(userId);
+        LocalDate todayLocal = LocalDate.now(clock.withZone(TimezoneUtil.safeZone(actor.getTimezone())));
+        LocalDate candidate = request.relationshipStartedAt();
+        if (candidate.isAfter(todayLocal)) {
+            throw new BadRequestException("INVALID_DATE", "Ngày bắt đầu yêu không thể nằm ở tương lai");
+        }
+        pair.setRelationshipStartedAt(candidate);
+        pair = couplePairRepository.save(pair);
+
+        UUID partnerId = pair.partnerOf(userId);
+        String formattedDate = candidate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+        notificationService.createNotification(
+                partnerId,
+                userId,
+                pair.getId(),
+                "COUPLE_ANNIVERSARY_UPDATED",
+                "coupleEvents",
+                "Đã cập nhật ngày kỷ niệm \uD83D\uDC95",
+                actor.getDisplayName() + " đã đặt ngày bắt đầu yêu là " + formattedDate + ".",
+                Map.of("relationshipStartedAt", candidate.toString())
+        );
+
+        return buildPairResponse(pair, userId);
+    }
     public void disconnectMyCouple(UUID userId) {
         CouplePairEntity pair = authorizationService.requireActivePair(userId);
         UUID partnerId = pair.partnerOf(userId);
@@ -223,6 +257,7 @@ public class CoupleService {
                 pair.getId(),
                 pair.getStatus(),
                 pair.getPairedAt(),
+                pair.getRelationshipStartedAt(),
                 mapper.toUserProfile(partner),
                 mapper.toSharingStatusSummary(selfPerm),
                 mapper.toSharingStatusSummary(partnerPerm)
