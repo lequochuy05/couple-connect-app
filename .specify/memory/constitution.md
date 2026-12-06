@@ -38,7 +38,7 @@ Both the mobile application and backend service MUST strictly follow Layered Arc
   - `infrastructure/` encapsulates REST clients, SQLite, SecureStore, GPS, Kotlin native modules, Firebase, and WebSocket adapters.
 - **Backend Service (`couple-connect-backend/`)**: MUST organize Java 21 / Spring Boot code into `config/`, `controller/`, `service/`, `repository/`, `entity/`, `dto/request/`, `dto/response/`, `mapper/`, `security/`, `exception/`, `websocket/`, and `common/`.
   - Controllers MUST NOT contain business logic and MUST delegate to services.
-  - JPA entities MUST NEVER be exposed directly in REST or WebSocket responses; explicit DTOs and mappers are mandatory.
+  - Database `@Document` entities MUST NEVER be exposed directly in REST or WebSocket responses; explicit DTOs and mappers are mandatory.
 
 *Rationale*: Strict layer boundaries keep business rules testable in isolation, protect native/framework boundaries, and guarantee predictable dependency direction across the team.
 
@@ -69,7 +69,7 @@ All user telemetry (locations, app usage, sleep schedules) is sensitive personal
 
 - **Zero-Trust Couple Isolation**: Every API endpoint and WebSocket channel MUST verify JWT authentication, resource ownership, active couple membership, and the partner's active sharing permission for that specific data category before returning or broadcasting partner data.
 - **No Secrets or Fake Production Data**: Secrets, signing keys, and credentials MUST NEVER be hardcoded in source control; fake or stubbed telemetry MUST NEVER appear in production paths.
-- **Type & Contract Safety**: Mobile code MUST enforce strict TypeScript (avoiding unnecessary `any`), Zod schema validation, and explicit error boundaries. Backend code MUST follow SOLID principles, Jakarta Bean Validation on request DTOs, centralized exception handling, structured logging (without leaking PII/tokens), and Flyway-managed PostgreSQL migrations.
+- **Type & Contract Safety**: Mobile code MUST enforce strict TypeScript (avoiding unnecessary `any`), Zod schema validation, and explicit error boundaries. Backend code MUST follow SOLID principles, Jakarta Bean Validation on request DTOs, centralized exception handling, structured logging (without leaking PII/tokens), and Spring Data MongoDB schema/index management (`MongoConfig`, `auto-index-creation`).
 - **Simplicity & Non-Duplication**: Business logic MUST NOT be duplicated across layers or endpoints; classes and functions MUST remain single-purpose and avoid speculative abstractions.
 
 *Rationale*: Enforcing strict isolation and validation at every boundary prevents cross-couple data leaks and keeps the codebase maintainable at production quality.
@@ -78,7 +78,7 @@ All user telemetry (locations, app usage, sleep schedules) is sensitive personal
 
 Working claims require observed verification; tests MUST NOT be skipped, mocked into vacuity, or fabricated to force a passing build.
 
-- **Comprehensive Automated Suite**: Mobile (`Jest`, `React Native Testing Library`) MUST cover domain use cases, repositories, offline SQLite synchronization, permission state handling, and UI states (loading, empty, error, revoked). Backend (`JUnit 5`, `Mockito`, `Spring Security` test support, PostgreSQL integration tests) MUST cover controllers, services, repositories, validation, security isolation, and Flyway migrations.
+- **Comprehensive Automated Suite**: Mobile (`Jest`, `React Native Testing Library`) MUST cover domain use cases, repositories, offline SQLite synchronization, permission state handling, and UI states (loading, empty, error, revoked). Backend (`JUnit 5`, `Mockito`, `Spring Security` test support, MongoDB Testcontainers integration tests) MUST cover controllers, services, repositories, validation, security isolation, and MongoDB schema/index invariants.
 - **End-to-End & Security Verification**: Registration/login, mutual pairing, location sharing, screen time sync, permission revocation, and cross-couple data isolation MUST be verified end-to-end.
 - **Mandatory Real Android Device Testing**: `UsageStatsManager` / `UsageEvents` collection, runtime permission flows, background location under Doze/OEM restrictions, geofencing triggers, and battery consumption MUST be validated on physical Android hardware in addition to emulators.
 
@@ -93,8 +93,8 @@ Working claims require observed verification; tests MUST NOT be skipped, mocked 
 ## Development Workflow & Quality Gates
 
 - **Phased Execution Gate**: Development MUST proceed sequentially through Spec Kit Setup & Specification (Phases 0–2) -> Technical Proof of Concept (Phase 3) -> Mobile & Backend Foundations (Phases 4–5) -> Module Business Implementation (Phase 6) -> Integration & Real-Device Testing (Phase 7) -> Deployment (Phase 8). Application code MUST NOT be written before initial specification, plan, tasks, and consistency analysis are approved.
-- **Schema & API Discipline**: Database schema changes MUST use versioned Flyway SQL migrations; REST endpoints MUST be documented in OpenAPI/Swagger and stay synchronized with mobile DTOs.
-- **CI/CD Quality Gate**: Automated builds, linters, type checks, and unit/integration test suites MUST pass in GitHub Actions without suppressed failures or skipped assertions.
+- **Schema & API Discipline**: MongoDB `@Document` schema and index changes MUST remain synchronized with `data-model.md` and `MongoSchemaAndIndexIntegrationTest`; REST endpoints MUST be documented in OpenAPI/Swagger and stay synchronized with mobile DTOs.
+- **CI/CD Quality Gate**: Automated builds, linters, type checks, and unit/integration test suites MUST pass without suppressed failures or skipped assertions.
 
 ## Governance
 
@@ -103,4 +103,4 @@ This Constitution supersedes all ad-hoc engineering conventions within the Coupl
 - **Amendment Procedure**: Any change to a Core Principle or Non-Negotiable rule requires a documented rationale, an explicit Constitution update via `/speckit-constitution`, a semantic version bump (`MAJOR` for incompatible principle removals/redefinitions, `MINOR` for new principles or material expansions, `PATCH` for wording clarifications), and a cross-artifact consistency check (`/speckit-analyze`) across active specifications.
 - **Compliance Verification**: Every implementation plan (`plan.md`), task list (`tasks.md`), and code review MUST include an explicit Constitution Check verifying layered boundaries, consent/privacy invariants, factual sleep-reporting terminology, and test coverage.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-04 | **Last Amended**: 2026-12-04
+**Version**: 1.0.1 | **Ratified**: 2026-12-04 | **Last Amended**: 2026-12-06

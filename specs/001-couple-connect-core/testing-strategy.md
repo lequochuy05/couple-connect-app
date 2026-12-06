@@ -17,8 +17,8 @@
 | --- | --- | --- |
 | **Service & Mapper Unit Tests** | JUnit 5 + Mockito | Auth token rotation/reuse detection, couple 1:1 pairing/disconnect, Haversine distance, nighttime summary aggregation, permission-change notification triggers |
 | **Controller & Validation Tests** | `@WebMvcTest` + MockMvc | Request DTO validation (`400 ProblemDetail`), RFC 7807 error formatting, Swagger exposure |
-| **Security & Isolation Tests** | Spring Security Test + MockMvc | Unauthorized (`401`), unpaired (`403/404`), revoked location/screen-time (`403/masked`), cross-couple IDOR attempts, STOMP WebSocket auth & topic rejection |
-| **Repository & Migration Integration Tests** | `@SpringBootTest` + Testcontainers (`postgres:16`) | All Flyway `V1`–`V6` migrations, `couple_pairs` 1:1 trigger & partial unique index concurrency tests, batch location deduplication, retention cleanup SQL |
+| **Security & Isolation Tests** | Spring Security Test + MockMvc | Unauthorized (`401`), unpaired (`403/404`), revoked location/screen-time (`403/masked`), cross-couple IDOR attempts, Raw WebSocket JWT auth & rejection |
+| **Repository & Schema Integration Tests** | `@SpringBootTest` + Testcontainers (`mongo:7`) | MongoDB schema & unique/compound index invariants (`MongoSchemaAndIndexIntegrationTest`), batch location deduplication, end-to-end flows (`CoupleConnectEndToEndIntegrationTest`), ArchUnit (`ArchitectureLayerTest`) |
 
 ## 3. End-to-End & Physical Android Device Verification Matrix
 

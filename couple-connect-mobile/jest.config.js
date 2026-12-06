@@ -13,6 +13,7 @@ module.exports = {
       {
         tsconfig: {
           jsx: 'react-jsx',
+          noUnusedLocals: false,
         },
       },
     ],

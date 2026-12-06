@@ -241,6 +241,14 @@ Users receive timely push and in-app notifications for couple invitations, invit
 - **FR-036**: System MUST provide permanent account deletion that immediately revokes sessions, terminates any active couple pair, deletes user-owned personal data, and notifies the partner of disconnection without retaining deleted user telemetry.
 - **FR-037**: Backend MUST enforce a configurable data retention purge job (90 days for granular `location_records` and `app_usage_records`; 365 days for `screen_time_records`, `activity_summaries`, and read `notifications`).
 
+#### Couple Engagement, Alarms, Mini-Games & OTA Updates (Module 9 — Added v0.3.0–v0.3.3)
+
+- **FR-038 (Anniversary & Battery Telemetry)**: System MUST allow an active couple to set/update `relationshipStartedAt` (`PUT /api/v1/couples/me/anniversary`) for milestone tracking on Dashboard, and allow devices to upload battery telemetry (`PUT /api/v1/devices/telemetry`) broadcast via `PARTNER_BATTERY_UPDATE`.
+- **FR-039 (Interactive Voice Nudges & Love Pings)**: Connected partners MUST be able to trigger high-priority 1-touch voice alerts (`POST /api/v1/notifications/bedtime-nudge`, `POST /api/v1/notifications/wakeup-call`, `POST /api/v1/notifications/love-ping`) delivered via FCM and WebSocket (`PARTNER_NOTIFICATION`) and played through Android alarm/notification channels (`BedtimeAlarmHelper`, `AlarmAlertActivity`).
+- **FR-040 (Realtime Couple Mini-Games & Sound Effects)**: Active couples MUST be able to play **Cờ Caro 15×15** (`/api/v1/games/caro`, `/caro/move`, `/caro/reset`) and **Decision Wheel** (`/api/v1/games/wheel`, `/wheel/spin`) synchronized via `CARO_GAME_UPDATE` and `DECISION_WHEEL_UPDATE` WebSocket events, with toggleable native Android game sound synthesis (`GameSoundHelper`).
+- **FR-041 (In-App OTA Version Check & APK Installer)**: Backend MUST expose `GET /api/v1/app/version` (public) returning latest release metadata, and the Android app MUST support checking for updates (`AppUpdateModal`) and downloading/installing release APKs via `ApkUpdateHelper` (`REQUEST_INSTALL_PACKAGES`).
+- **FR-042 (Authenticated Password Change)**: Authenticated users MUST be able to change their password in-app via `PUT /api/v1/users/me/password` (Profile Edit screen `/profile`), revoking existing refresh tokens on change (`FR-005` email reset remains deferred for the personal 2-user release).
+
 ### Non-Functional Requirements
 
 - **NFR-001 (Platform & Screen Support)**: Mobile application MUST target Android only (`minSdkVersion` 26 / Android 8.0, `targetSdkVersion` 35 / Android 15) and adapt cleanly across small phones (360dp width), standard phones, large phones, and tablets/foldables.
@@ -265,7 +273,8 @@ Users receive timely push and in-app notifications for couple invitations, invit
 - **SleepSchedule**: User's configured expected bedtime (`HH:mm`), expected wake time (`HH:mm`), timezone, and bedtime reminder preferences.
 - **ActivitySummary**: Daily combined factual summary linking a user's local date, expected bedtime, post-bedtime recorded usage duration, last recorded application activity timestamp, total screen time, and explicit `telemetryStatus`.
 - **Notification**: Delivered or queued user alert (type, title, body, metadata payload, read status, delivery channel).
-- **RefreshToken** & **PasswordResetToken**: Server-managed hashed security tokens supporting rotation/reuse detection and time-limited password recovery.
+- **RefreshToken** & **PasswordResetToken**: Server-managed hashed security tokens supporting rotation/reuse detection (`PasswordResetToken` collection/cleanup retained for future `FR-005` recovery, currently deferred).
+- **CaroGame** & **DecisionWheel**: Per-couple persistent mini-game states (`caro_games`, `decision_wheels`) tracking 15×15 board cells, scores, round numbers, wheel options, and last spin results.
 
 ## Success Criteria *(mandatory)*
 

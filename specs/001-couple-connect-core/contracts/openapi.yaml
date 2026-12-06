@@ -111,7 +111,7 @@ paths:
     post:
       tags: [Auth]
       security: []
-      summary: Request a 15-minute single-use password reset token
+      summary: "[Deferred in personal 2-user release] Request a 15-minute single-use password reset token"
       requestBody:
         required: true
         content:
@@ -131,7 +131,7 @@ paths:
     post:
       tags: [Auth]
       security: []
-      summary: Confirm password reset and revoke all active refresh tokens
+      summary: "[Deferred in personal 2-user release] Confirm password reset and revoke all active refresh tokens"
       requestBody:
         required: true
         content:
@@ -696,7 +696,7 @@ paths:
   /api/v1/privacy/export:
     get:
       tags: [Privacy]
-      summary: Export authenticated user's personal data archive as JSON
+      summary: "[Deferred in personal 2-user release] Export authenticated user's personal data archive as JSON"
       responses:
         '200':
           description: Personal JSON export
@@ -722,6 +722,169 @@ paths:
       responses:
         '204':
           description: Account deleted
+
+  /api/v1/users/me/password:
+    put:
+      tags: [Users & Devices]
+      summary: Change authenticated user's password and revoke existing refresh tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, minLength: 8 }
+      responses:
+        '204':
+          description: Password updated
+
+  /api/v1/couples/me/anniversary:
+    put:
+      tags: [Couples]
+      summary: Set or update relationship start date (YYYY-MM-DD) for active couple
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                relationshipStartedAt: { type: string, format: date, nullable: true }
+      responses:
+        '200':
+          description: Updated couple metadata
+
+  /api/v1/devices/telemetry:
+    put:
+      tags: [Users & Devices]
+      summary: Report current device battery telemetry and broadcast to partner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                batteryPercent: { type: integer, minimum: 0, maximum: 100, nullable: true }
+                batteryCharging: { type: boolean, nullable: true }
+      responses:
+        '204':
+          description: Telemetry recorded
+
+  /api/v1/app/version:
+    get:
+      tags: [App]
+      security: []
+      summary: Get latest Android APK release metadata for in-app OTA updates
+      responses:
+        '200':
+          description: Latest release version info
+
+  /api/v1/notifications/bedtime-nudge:
+    post:
+      tags: [Notifications]
+      summary: Send high-priority bedtime voice nudge to active partner
+      responses:
+        '204':
+          description: Nudge sent
+
+  /api/v1/notifications/wakeup-call:
+    post:
+      tags: [Notifications]
+      summary: Send high-priority wake-up voice alarm to active partner
+      responses:
+        '204':
+          description: Wakeup call sent
+
+  /api/v1/notifications/love-ping:
+    post:
+      tags: [Notifications]
+      summary: Send 1-touch custom voice love ping to active partner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message]
+              properties:
+                message: { type: string }
+      responses:
+        '204':
+          description: Love ping sent
+
+  /api/v1/games/caro:
+    get:
+      tags: [Games]
+      summary: Get current 15x15 Caro game state for active couple
+      responses:
+        '200':
+          description: Caro game state
+
+  /api/v1/games/caro/move:
+    post:
+      tags: [Games]
+      summary: Place a Caro move at (row, col) and broadcast CARO_GAME_UPDATE
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [row, col]
+              properties:
+                row: { type: integer, minimum: 0, maximum: 14 }
+                col: { type: integer, minimum: 0, maximum: 14 }
+      responses:
+        '200':
+          description: Updated Caro game state
+
+  /api/v1/games/caro/reset:
+    post:
+      tags: [Games]
+      summary: Start a new Caro round preserving cumulative scores
+      responses:
+        '200':
+          description: Fresh Caro round
+
+  /api/v1/games/wheel:
+    get:
+      tags: [Games]
+      summary: Get current couple Decision Wheel state
+      responses:
+        '200':
+          description: Decision Wheel state
+    put:
+      tags: [Games]
+      summary: Update Decision Wheel title and options (2-12) and broadcast DECISION_WHEEL_UPDATE
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [options]
+              properties:
+                title: { type: string }
+                options:
+                  type: array
+                  minItems: 2
+                  maxItems: 12
+                  items: { type: string }
+      responses:
+        '200':
+          description: Updated Decision Wheel state
+
+  /api/v1/games/wheel/spin:
+    post:
+      tags: [Games]
+      summary: Spin Decision Wheel server-side and broadcast winning index via WebSocket
+      responses:
+        '200':
+          description: Spin result
 
 components:
   securitySchemes:

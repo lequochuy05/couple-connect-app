@@ -6,21 +6,21 @@
 
 | Package | Responsibility | Strictly Prohibited |
 | --- | --- | --- |
-| `controller/` | HTTP routing, `@Valid` request binding, `UserPrincipal` extraction, HTTP status mapping | Business logic, direct repository calls, returning JPA `@Entity` objects |
-| `service/` | Business rules, `@Transactional` orchestration, `CoupleAuthorizationService` checks, domain event publishing | HTTP/Servlet types (`HttpServletRequest`, `ResponseEntity`) |
-| `repository/` | Spring Data JPA interfaces & custom JPQL/native queries | Business validation or DTO construction |
-| `entity/` | JPA entities extending `BaseAuditableEntity` (`createdAt`, `updatedAt`) | Serialization annotations for REST responses |
-| `dto/request/` & `dto/response/` | Immutable Java `record` DTOs with Jakarta Bean Validation (`@NotBlank`, `@Email`, `@Min`, `@Max`) | JPA lifecycle hooks |
-| `mapper/` | Explicit Entity <-> DTO mapping (MapStruct or pure mapper components) | Repository/DB queries inside mappers |
+| `controller/` | HTTP routing, `@Valid` request binding, `UserPrincipal` extraction, HTTP status mapping | Business logic, direct repository calls, returning Mongo `@Document` entities |
+| `service/` | Business rules, orchestration, `CoupleAuthorizationService` checks, realtime WebSocket/FCM dispatch | HTTP/Servlet types (`HttpServletRequest`, `ResponseEntity`) |
+| `repository/` | Spring Data MongoDB `MongoRepository` interfaces & derived/annotated queries | Business validation or DTO construction |
+| `entity/` | MongoDB `@Document` entities extending `BaseAuditableEntity` (`createdAt`, `updatedAt`) | Serialization annotations for REST responses |
+| `dto/request/` & `dto/response/` | Immutable Java `record` DTOs with Jakarta Bean Validation (`@NotBlank`, `@Email`, `@Min`, `@Max`) | Persistence lifecycle hooks |
+| `mapper/` | Explicit Document <-> DTO mapping (`DomainDtoMapper`) | Repository/DB queries inside mappers |
 | `security/` | `JwtTokenProvider`, `JwtAuthenticationFilter`, `UserPrincipal`, `AuthRateLimitFilter` | Feature business logic |
 | `exception/` | `@RestControllerAdvice GlobalExceptionHandler` emitting RFC 7807 `ProblemDetail` + domain exception hierarchy | Stack trace leakage in `prod` |
-| `websocket/` | `WebSocketAuthChannelInterceptor` + `StompEventPublisher` | Unauthenticated topic broadcasts |
-| `config/` | `SecurityConfig`, `OpenApiConfig`, `WebSocketConfig`, `FirebaseConfig`, `AsyncConfig`, `ClockConfig` | Hardcoded credentials |
-| `common/` | `BaseAuditableEntity`, `HaversineUtil`, `TimezoneUtil`, `RetentionCleanupJob`, `NighttimeReminderJob` | Stateful singletons |
+| `websocket/` | `WebSocketConfig` + `RealtimeLocationSocketHandler` (Raw WebSocket `/ws?token=...`) | Unauthenticated broadcasts |
+| `config/` | `SecurityConfig`, `OpenApiConfig`, `MongoConfig`, `ClockConfig` | Hardcoded credentials |
+| `common/` | `BaseAuditableEntity`, `HaversineUtil`, `TimezoneUtil`, `RetentionCleanupJob` | Stateful singletons |
 
 ## 2. Couple Authorization & Permission Guard
 
-All partner-facing reads (`CoupleDashboardService`, `LocationService`, `ScreenTimeService`, `ActivityService`, `StompEventPublisher`) MUST call a single shared `CoupleAuthorizationService` before querying or emitting partner data:
+All partner-facing reads (`CoupleDashboardService`, `LocationService`, `ScreenTimeService`, `ActivityService`, `CoupleGameService`) MUST call a single shared `CoupleAuthorizationService` before querying or emitting partner data:
 1. Resolve active `CouplePair` (`status == ACTIVE`) for `requesterUserId`; throw `CoupleNotFoundException` (`404`) or `ForbiddenOperationException` (`403`) if unpaired.
 2. Identify `partnerUserId` from the pair.
 3. Verify `device_permissions` for `partnerUserId` (active device):
@@ -35,11 +35,12 @@ When `POST /api/v1/screen-time/sync` receives daily app usage payloads:
   - Sum `nighttime_ms` across `app_usage_records` for `post_bedtime_usage_ms`.
   - Compute `last_recorded_activity_at` and `last_recorded_app_label` from the latest `last_used_at` occurring inside the nighttime window.
   - Set `telemetry_status` explicitly (`AVAILABLE`, `NO_RECORDED_USAGE`, `PERMISSION_REVOKED`, `OFFLINE_UNKNOWN`). Never store or compute any sleep-state boolean/enum.
-- Update `devices.last_sync_at = NOW()` and emit `PARTNER_SCREEN_TIME_SYNCED` via WebSocket if permitted.
+- Update `devices.last_sync_at = NOW()` and emit partner notification/telemetry events via WebSocket if permitted.
 
-## 4. Scheduled Jobs & FCM Dispatch
+## 4. Scheduled Jobs, Couple Nudges, Games & OTA Release Info
 
-- `RetentionCleanupJob`: Daily at `03:00 UTC` — enforces 90-day granular and 365-day summary retention (`FR-037`).
-- `DailyActivityReportJob`: Runs hourly; dispatches `DAILY_ACTIVITY_REPORT` notifications for couples whose local clock reaches `08:30` (respecting `notification_preferences.dailyReports`).
-- `BedtimeReminderJob`: Runs every 5 minutes; dispatches `BEDTIME_REMINDER` notifications when a user's local time matches `expected_bedtime - reminder_minutes_before` (`bedtime_reminder_enabled == true`).
-- `NotificationDispatchService`: Persists `notifications` row first, then dispatches FCM asynchronously (`@Async`) when `fcm_token` is present and user preference is enabled, updating `delivery_status` (`SENT`, `SKIPPED`, `FAILED`) without failing the originating transaction.
+- `RetentionCleanupJob`: Daily at `03:00 UTC` — enforces 90-day granular (`location_records`, `app_usage_records`) and 365-day summary (`screen_time_records`, `activity_summaries`) retention (`FR-037`).
+- **Interactive Couple Alerts (`NotificationController`)**: Partner-triggered `POST /api/v1/notifications/bedtime-nudge`, `POST /api/v1/notifications/wakeup-call`, and `POST /api/v1/notifications/love-ping` deliver high-priority FCM/WebSocket alerts with custom voice sound keys (replacing automated server-side `DailyActivityReportJob` / `BedtimeReminderJob` cron triggers for the personal 2-user release).
+- **Couple Mini-Games (`CoupleGameController` / `CoupleGameService`)**: Synchronizes 15×15 Caro (`CARO_GAME_UPDATE`) and Decision Wheel (`DECISION_WHEEL_UPDATE`) state per active couple pair with immediate WebSocket broadcast.
+- **App OTA Version (`AppVersionController` / `AppVersionService`)**: Exposes `GET /api/v1/app/version` (public) resolving the latest GitHub Release APK metadata with web fallback.
+- `FcmPushService`: Persists `notifications` document first, then dispatches FCM asynchronously (`@Async`) when `fcm_token` is present and user preference is enabled, updating `delivery_status` (`SENT`, `SKIPPED`, `FAILED`) without failing the originating transaction.

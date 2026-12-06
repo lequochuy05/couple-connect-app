@@ -50,109 +50,105 @@ export function buildRealtimeWsUrl(wsBaseUrl: string, accessToken: string): stri
   return `${wsBaseUrl}${separator}token=${encodeURIComponent(accessToken)}`;
 }
 
-export function parsePartnerLocationMessage(raw: string): LocationPoint | null {
+function toLocationPoint(parsed: PartnerLocationEvent): LocationPoint | null {
+  if (parsed.type !== 'PARTNER_LOCATION_UPDATE' || !parsed.location) {
+    return null;
+  }
+  const loc = parsed.location;
+  if (typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') {
+    return null;
+  }
+  return {
+    latitude: loc.latitude,
+    longitude: loc.longitude,
+    accuracyMeters: typeof loc.accuracyMeters === 'number' ? loc.accuracyMeters : 15,
+    speedMps: typeof loc.speedMps === 'number' ? loc.speedMps : null,
+    source: loc.source ?? 'FOREGROUND',
+    recordedAt: loc.recordedAt,
+  };
+}
+
+function toNotificationItem(parsed: PartnerLocationEvent): NotificationItem | null {
+  if (parsed.type !== 'PARTNER_NOTIFICATION' || !parsed.notification) {
+    return null;
+  }
+  const n = parsed.notification;
+  if (!n.id || !n.title || !n.body) {
+    return null;
+  }
+  return {
+    id: String(n.id),
+    type: n.type ?? 'GENERAL',
+    title: n.title,
+    body: n.body,
+    read: Boolean(n.read),
+    createdAt: n.createdAt ?? new Date().toISOString(),
+  };
+}
+
+function toBatteryStatus(parsed: PartnerLocationEvent): PartnerBatteryStatus | null {
+  if (parsed.type !== 'PARTNER_BATTERY_UPDATE' || !parsed.battery) {
+    return null;
+  }
+  const b = parsed.battery;
+  if (typeof b.batteryPercent !== 'number') {
+    return null;
+  }
+  return {
+    batteryPercent: b.batteryPercent,
+    batteryCharging: typeof b.batteryCharging === 'boolean' ? b.batteryCharging : null,
+    updatedAt: b.updatedAt ?? new Date().toISOString(),
+  };
+}
+
+function toCaroGameState(parsed: PartnerLocationEvent): CaroGameState | null {
+  if (parsed.type !== 'CARO_GAME_UPDATE' || !parsed.game || !Array.isArray(parsed.game.cells)) {
+    return null;
+  }
+  return parsed.game;
+}
+
+function toDecisionWheelState(parsed: PartnerLocationEvent): DecisionWheelState | null {
+  if (parsed.type !== 'DECISION_WHEEL_UPDATE' || !parsed.wheel || !Array.isArray(parsed.wheel.options)) {
+    return null;
+  }
+  return parsed.wheel;
+}
+
+function parseJsonEvent(raw: string): PartnerLocationEvent | null {
   if (!raw || raw === 'PONG') {
     return null;
   }
   try {
-    const parsed = JSON.parse(raw) as PartnerLocationEvent;
-    if (parsed.type !== 'PARTNER_LOCATION_UPDATE' || !parsed.location) {
-      return null;
-    }
-    const loc = parsed.location;
-    if (typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') {
-      return null;
-    }
-    return {
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      accuracyMeters: typeof loc.accuracyMeters === 'number' ? loc.accuracyMeters : 15,
-      speedMps: typeof loc.speedMps === 'number' ? loc.speedMps : null,
-      source: loc.source ?? 'FOREGROUND',
-      recordedAt: loc.recordedAt,
-    };
+    return JSON.parse(raw) as PartnerLocationEvent;
   } catch {
     return null;
   }
+}
+
+export function parsePartnerLocationMessage(raw: string): LocationPoint | null {
+  const parsed = parseJsonEvent(raw);
+  return parsed ? toLocationPoint(parsed) : null;
 }
 
 export function parsePartnerNotificationMessage(raw: string): NotificationItem | null {
-  if (!raw || raw === 'PONG') {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as PartnerLocationEvent;
-    if (parsed.type !== 'PARTNER_NOTIFICATION' || !parsed.notification) {
-      return null;
-    }
-    const n = parsed.notification;
-    if (!n.id || !n.title || !n.body) {
-      return null;
-    }
-    return {
-      id: String(n.id),
-      type: n.type ?? 'GENERAL',
-      title: n.title,
-      body: n.body,
-      read: Boolean(n.read),
-      createdAt: n.createdAt ?? new Date().toISOString(),
-    };
-  } catch {
-    return null;
-  }
+  const parsed = parseJsonEvent(raw);
+  return parsed ? toNotificationItem(parsed) : null;
 }
 
 export function parsePartnerBatteryMessage(raw: string): PartnerBatteryStatus | null {
-  if (!raw || raw === 'PONG') {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as PartnerLocationEvent;
-    if (parsed.type !== 'PARTNER_BATTERY_UPDATE' || !parsed.battery) {
-      return null;
-    }
-    const b = parsed.battery;
-    if (typeof b.batteryPercent !== 'number') {
-      return null;
-    }
-    return {
-      batteryPercent: b.batteryPercent,
-      batteryCharging: typeof b.batteryCharging === 'boolean' ? b.batteryCharging : null,
-      updatedAt: b.updatedAt ?? new Date().toISOString(),
-    };
-  } catch {
-    return null;
-  }
+  const parsed = parseJsonEvent(raw);
+  return parsed ? toBatteryStatus(parsed) : null;
 }
 
 export function parseCaroGameMessage(raw: string): CaroGameState | null {
-  if (!raw || raw === 'PONG') {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as PartnerLocationEvent;
-    if (parsed.type !== 'CARO_GAME_UPDATE' || !parsed.game || !Array.isArray(parsed.game.cells)) {
-      return null;
-    }
-    return parsed.game;
-  } catch {
-    return null;
-  }
+  const parsed = parseJsonEvent(raw);
+  return parsed ? toCaroGameState(parsed) : null;
 }
 
 export function parseDecisionWheelMessage(raw: string): DecisionWheelState | null {
-  if (!raw || raw === 'PONG') {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw) as PartnerLocationEvent;
-    if (parsed.type !== 'DECISION_WHEEL_UPDATE' || !parsed.wheel || !Array.isArray(parsed.wheel.options)) {
-      return null;
-    }
-    return parsed.wheel;
-  } catch {
-    return null;
-  }
+  const parsed = parseJsonEvent(raw);
+  return parsed ? toDecisionWheelState(parsed) : null;
 }
 
 export class RealtimeLocationClient {
@@ -212,29 +208,38 @@ export class RealtimeLocationClient {
         if (typeof event.data !== 'string') {
           return;
         }
-        const point = parsePartnerLocationMessage(event.data);
-        if (point) {
-          callbacks.onPartnerLocation(point);
+        const parsed = parseJsonEvent(event.data);
+        if (!parsed) {
           return;
         }
-        const notification = parsePartnerNotificationMessage(event.data);
-        if (notification) {
-          callbacks.onPartnerNotification?.(notification);
-          return;
-        }
-        const battery = parsePartnerBatteryMessage(event.data);
-        if (battery) {
-          callbacks.onPartnerBattery?.(battery);
-          return;
-        }
-        const caro = parseCaroGameMessage(event.data);
-        if (caro) {
-          callbacks.onCaroUpdate?.(caro);
-          return;
-        }
-        const wheel = parseDecisionWheelMessage(event.data);
-        if (wheel) {
-          callbacks.onWheelUpdate?.(wheel);
+        switch (parsed.type) {
+          case 'PARTNER_LOCATION_UPDATE': {
+            const point = toLocationPoint(parsed);
+            if (point) callbacks.onPartnerLocation(point);
+            break;
+          }
+          case 'PARTNER_NOTIFICATION': {
+            const notification = toNotificationItem(parsed);
+            if (notification) callbacks.onPartnerNotification?.(notification);
+            break;
+          }
+          case 'PARTNER_BATTERY_UPDATE': {
+            const battery = toBatteryStatus(parsed);
+            if (battery) callbacks.onPartnerBattery?.(battery);
+            break;
+          }
+          case 'CARO_GAME_UPDATE': {
+            const caro = toCaroGameState(parsed);
+            if (caro) callbacks.onCaroUpdate?.(caro);
+            break;
+          }
+          case 'DECISION_WHEEL_UPDATE': {
+            const wheel = toDecisionWheelState(parsed);
+            if (wheel) callbacks.onWheelUpdate?.(wheel);
+            break;
+          }
+          default:
+            break;
         }
       };
 

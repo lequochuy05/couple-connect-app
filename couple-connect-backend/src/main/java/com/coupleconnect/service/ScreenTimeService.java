@@ -30,8 +30,11 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -76,12 +79,11 @@ public class ScreenTimeService {
     }
     public BatchSyncAckResponse syncScreenTime(UUID userId, ScreenTimeSyncRequest request) {
         int accepted = 0;
-        UUID lastDeviceId = null;
+        Set<UUID> syncedDeviceIds = new LinkedHashSet<>();
         SleepScheduleEntity schedule = sleepScheduleRepository.findByUserId(userId).orElse(null);
 
         for (DailyScreenTimeSyncItem day : request.days()) {
-            lastDeviceId = day.deviceId();
-            deviceService.touchLastSync(userId, day.deviceId());
+            syncedDeviceIds.add(day.deviceId());
 
             String safeZone = TimezoneUtil.safeZone(day.timezone()).getId();
             ScreenTimeRecordEntity record = screenTimeRecordRepository
@@ -102,11 +104,22 @@ public class ScreenTimeService {
             Instant latestActivityAt = day.lastRecordedActivityAt();
             String latestAppLabel = day.lastRecordedAppLabel();
 
+            Map<String, AppUsageRecordEntity> existingAppsByPkg = new LinkedHashMap<>();
+            if (!day.apps().isEmpty()) {
+                for (AppUsageRecordEntity existing : appUsageRecordRepository
+                        .findByUserIdAndDeviceIdAndLocalDate(userId, day.deviceId(), day.localDate())) {
+                    if (existing.getPackageName() != null) {
+                        existingAppsByPkg.putIfAbsent(existing.getPackageName(), existing);
+                    }
+                }
+            }
+
+            List<AppUsageRecordEntity> appsToSave = new ArrayList<>(day.apps().size());
             for (AppUsageInput appInput : day.apps()) {
-                AppUsageRecordEntity app = appUsageRecordRepository
-                        .findByUserIdAndDeviceIdAndLocalDateAndPackageName(
-                                userId, day.deviceId(), day.localDate(), appInput.packageName())
-                        .orElseGet(AppUsageRecordEntity::new);
+                AppUsageRecordEntity app = existingAppsByPkg.computeIfAbsent(
+                        appInput.packageName(),
+                        ignored -> new AppUsageRecordEntity()
+                );
 
                 app.setUserId(userId);
                 app.setDeviceId(day.deviceId());
@@ -118,13 +131,16 @@ public class ScreenTimeService {
                 app.setForegroundMs(appInput.foregroundMs());
                 app.setNighttimeMs(appInput.nighttimeMs());
                 app.setLastUsedAt(appInput.lastUsedAt());
-                appUsageRecordRepository.save(app);
+                appsToSave.add(app);
 
                 postBedtimeTotalMs += appInput.nighttimeMs();
                 if (appInput.lastUsedAt() != null && (latestActivityAt == null || appInput.lastUsedAt().isAfter(latestActivityAt))) {
                     latestActivityAt = appInput.lastUsedAt();
                     latestAppLabel = appInput.appLabel();
                 }
+            }
+            if (!appsToSave.isEmpty()) {
+                appUsageRecordRepository.saveAll(appsToSave);
             }
 
             // Recompute strictly factual daily & nighttime ActivitySummary (zero sleep inference)
@@ -149,15 +165,32 @@ public class ScreenTimeService {
             accepted++;
         }
 
-        if (lastDeviceId != null) {
-            deviceService.touchLastSync(userId, lastDeviceId);
+        for (UUID devId : syncedDeviceIds) {
+            deviceService.touchLastSync(userId, devId);
         }
 
         return new BatchSyncAckResponse(accepted, 0, clock.instant());
     }
     public DailyScreenTimeResponse getDailyScreenTime(UUID userId, LocalDate date) {
-        UserScreenTimeSummaryResponse self = buildUserSummary(userId, date, false);
-        UserScreenTimeSummaryResponse partner = buildPartnerSummary(userId, date);
+        UserEntity selfUser = userService.requireActiveUser(userId);
+        Optional<CouplePairEntity> pairOpt = authorizationService.findActivePair(userId);
+        Instant selfLastSync = latestDeviceSync(userId);
+        Instant partnerLastSync = pairOpt
+                .map(pair -> latestDeviceSync(pair.partnerOf(userId)))
+                .orElse(null);
+        return getDailyScreenTime(userId, date, pairOpt, selfUser, selfLastSync, partnerLastSync);
+    }
+
+    public DailyScreenTimeResponse getDailyScreenTime(
+            UUID userId,
+            LocalDate date,
+            Optional<CouplePairEntity> pairOpt,
+            UserEntity selfUser,
+            Instant selfLastSync,
+            Instant partnerLastSync
+    ) {
+        UserScreenTimeSummaryResponse self = buildUserSummary(userId, date, false, selfUser, selfLastSync);
+        UserScreenTimeSummaryResponse partner = buildPartnerSummary(userId, date, pairOpt, partnerLastSync);
         return new DailyScreenTimeResponse(self, partner);
     }
     public PeriodScreenTimeResponse getPeriodScreenTime(UUID userId, LocalDate endDate, String range) {
@@ -193,18 +226,22 @@ public class ScreenTimeService {
                 .toList();
     }
 
-    private UserScreenTimeSummaryResponse buildPartnerSummary(UUID requesterId, LocalDate date) {
-        var pairOpt = authorizationService.findActivePair(requesterId);
+    private UserScreenTimeSummaryResponse buildPartnerSummary(
+            UUID requesterId,
+            LocalDate date,
+            Optional<CouplePairEntity> pairOpt,
+            Instant partnerLastSync
+    ) {
         if (pairOpt.isEmpty()) {
             return new UserScreenTimeSummaryResponse(TelemetryStatus.SHARING_DISABLED, date, "UTC", null, List.of(), null);
         }
         UUID partnerId = pairOpt.get().partnerOf(requesterId);
+        UserEntity partner = userService.requireActiveUser(partnerId);
         if (!authorizationService.canReadPartnerScreenTime(partnerId)) {
-            UserEntity partner = userService.requireActiveUser(partnerId);
             return new UserScreenTimeSummaryResponse(
                     TelemetryStatus.SHARING_DISABLED, date, partner.getTimezone(), null, List.of(), null);
         }
-        return buildUserSummary(partnerId, date, false);
+        return buildUserSummary(partnerId, date, false, partner, partnerLastSync);
     }
 
     private List<UserScreenTimeSummaryResponse> buildPartnerSeries(UUID requesterId, LocalDate start, LocalDate end) {
@@ -244,11 +281,15 @@ public class ScreenTimeService {
         return series;
     }
 
-    private UserScreenTimeSummaryResponse buildUserSummary(UUID userId, LocalDate date, boolean hideAppNames) {
-        UserEntity user = userService.requireActiveUser(userId);
+    private UserScreenTimeSummaryResponse buildUserSummary(
+            UUID userId,
+            LocalDate date,
+            boolean hideAppNames,
+            UserEntity user,
+            Instant lastSync
+    ) {
         List<ScreenTimeRecordEntity> records = screenTimeRecordRepository
                 .findByUserIdAndLocalDateBetweenOrderByLocalDateAsc(userId, date, date);
-        Instant lastSync = latestDeviceSync(userId);
 
         if (records.isEmpty()) {
             return new UserScreenTimeSummaryResponse(
@@ -288,9 +329,7 @@ public class ScreenTimeService {
     }
 
     private Instant latestDeviceSync(UUID userId) {
-        return deviceRepository.findByUserIdAndActiveTrueOrderByLastSyncAtDesc(userId)
-                .stream()
-                .findFirst()
+        return deviceRepository.findFirstByUserIdAndActiveTrueOrderByLastSyncAtDesc(userId)
                 .map(DeviceEntity::getLastSyncAt)
                 .orElse(null);
     }

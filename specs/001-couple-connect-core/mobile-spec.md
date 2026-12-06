@@ -11,7 +11,7 @@ Dependency direction MUST strictly point inward:
 | --- | --- | --- | --- |
 | **Presentation** | `src/presentation/` (`screens/`, `components/`, `layouts/`, `navigation/`, `hooks/`, `stores/`) | `domain/` entities/usecases, `shared/`, React Native, Expo Router, NativeWind, Zustand, TanStack Query, React Hook Form, Reanimated, RN Maps | Direct `infrastructure/` (Axios, SQLite, SecureStore, NativeModules) or `data/` DTOs |
 | **Domain** | `src/domain/` (`entities/`, `value-objects/`, `repositories/`, `usecases/`) | Pure TypeScript + `shared/errors`, `shared/types`, `shared/utils` | **ZERO** React, React Native, Expo, Axios, SQLite, Zod, Zustand, or Native imports |
-| **Data** | `src/data/` (`repositories/`, `datasources/`, `dto/`, `mappers/`) | `domain/` interfaces/entities, `shared/`, Zod | `presentation/` components/stores/hooks; concrete Axios/SQLite implementations (depend on datasource abstractions) |
+| **Data** | `src/data/` (`dto/`, `repositories/`) | `domain/` interfaces/entities, `shared/`, Zod, `infrastructure/` adapters via DI | `presentation/` components/stores/hooks |
 | **Infrastructure** | `src/infrastructure/` (`api/`, `database/`, `location/`, `screen-time/`, `notifications/`, `websocket/`, `native/`) | `data/` datasource interfaces, `shared/`, Expo/RN/Kotlin native bridges | `presentation/` screens/stores |
 | **DI Container** | `src/di/` | Wires `infrastructure` -> `data` -> `domain` use cases exposed to `presentation/hooks` | Business logic |
 
@@ -19,15 +19,19 @@ ESLint `no-restricted-imports` rules MUST enforce these layer boundaries in CI.
 
 ## 2. Expo Router Navigation & Screen Inventory
 
-- `app/(auth)/`: `login.tsx`, `register.tsx`, `forgot-password.tsx` (thin wrappers rendering `src/presentation/screens/auth/*`)
-- `app/(onboarding)/`: `pair-couple.tsx`, `permissions-consent.tsx`, `sleep-schedule.tsx`
+- `app/(auth)/`: `login.tsx`, `register.tsx` (`forgot-password.tsx` deferred in personal 2-user release; authenticated password change lives in `profile.tsx`)
+- `app/(onboarding)/`: `pair-couple.tsx` (OS permissions & consent controls integrated into `PrivacySettingsScreen` and `DashboardScreen`)
 - `app/(tabs)/`:
-  - `index.tsx` -> Couple Dashboard (`DashboardScreen`)
+  - `index.tsx` -> Couple Dashboard (`DashboardScreen`, including Anniversary milestone, 1-Tap Voice Love Pings, and Couple Mini-Games quick-launch)
   - `map.tsx` -> Live/Latest Partner Map, Distance, Location History & Geofences (`MapScreen`)
   - `screen-time.tsx` -> Daily/Weekly/Monthly Screen Time & Partner Comparison (`ScreenTimeScreen`)
   - `nighttime.tsx` -> Factual Nighttime Device Activity & Expected Bedtime Comparison (`NighttimeScreen`)
-  - `settings.tsx` -> Privacy Toggles, OS Permission Inspector, Notifications, Account & Data Export/Delete (`SettingsScreen`)
-- `app/notifications.tsx` -> Notification Inbox (`NotificationsScreen`)
+  - `settings.tsx` -> Privacy Toggles, OS Permission Inspector, Notifications, Account & Delete (`SettingsScreen`)
+- Root stack routes:
+  - `app/notifications.tsx` -> Notification Inbox (`NotificationsScreen`)
+  - `app/profile.tsx` -> Edit Profile & Change Password (`ProfileEditScreen`)
+  - `app/sleep-schedule.tsx` -> Sleep Schedule Configuration (`SleepScheduleScreen`)
+  - `app/games.tsx` -> Couple Mini-Games: Caro 15×15 & Decision Wheel (`GamesScreen`)
 
 Every screen MUST implement explicit `LoadingState`, `EmptyState`, `PermissionRequiredState`, `SharingDisabledState`, and `ErrorState` components wrapped in an error boundary.
 
@@ -40,16 +44,15 @@ Every screen MUST implement explicit `LoadingState`, `EmptyState`, `PermissionRe
 ## 4. Kotlin Native Module (`modules/screen-time/android/`)
 
 - **Exposed TypeScript Interface (`modules/screen-time/index.ts`)**:
-  - `hasUsageAccessPermission(): Promise<boolean>`
-  - `openUsageAccessSettings(): Promise<void>`
-  - `collectUsageSummary(startUtcMs: number, endUtcMs: number, timezoneId: string, expectedBedtime: string | null, expectedWakeTime: string | null): Promise<NativeDailyUsageReport[]>`
-  - `getInstalledAppLabels(packageNames: string[]): Promise<Record<string, string>>`
-  - `isIgnoringBatteryOptimizations(): Promise<boolean>`
-  - `openBatteryOptimizationSettings(): Promise<void>`
+  - Usage & Battery Permissions: `hasUsageAccessPermission()`, `openUsageAccessSettings()`, `collectUsageSummary(...)`, `getInstalledAppLabels(...)`, `isIgnoringBatteryOptimizations()`, `openBatteryOptimizationSettings()`, `getBatteryStatus()`
+  - Voice Alarm & Foreground Alert Service: `startBedtimeAlarm(durationMs, soundKey?)`, `postInsistentBedtimeNotification(title, body, autoCancelMs, soundKey?)`, `stopBedtimeAlarm()`, `startPartnerAlertService(...)`, `stopPartnerAlertService()`, `markNotificationSeen(id)`, `getAlertServiceTokens()`
+  - FCM & OTA APK Updater: `getFcmToken()`, `syncFcmAuthContext(...)`, `clearFcmAuthContext()`, `getInstalledAppVersion()`, `canInstallUnknownApps()`, `openUnknownAppSourcesSettings()`, `startApkDownload(apkUrl)`, `getApkDownloadProgress()`, `installDownloadedApk()`
+  - Game Audio Synthesizer: `playGameSound(effect)` (`GameSoundHelper.kt`)
 - **Android Manifest Permissions (`app.config.ts` / AndroidManifest)**:
   - `INTERNET`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`
   - `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`
-  - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`
+  - `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `FOREGROUND_SERVICE_REMOTE_MESSAGING`
+  - `USE_FULL_SCREEN_INTENT`, `WAKE_LOCK`, `VIBRATE`, `REQUEST_INSTALL_PACKAGES`
   - `PACKAGE_USAGE_STATS` (protected special access — never auto-granted; user guided to Settings)
   - **Explicitly Forbidden**: `BIND_ACCESSIBILITY_SERVICE`.
 

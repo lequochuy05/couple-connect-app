@@ -94,6 +94,13 @@ export class SqliteClient {
           nativeDb.getFirstAsync<T>(source, params),
       };
     }
+    if (!this.customExecutor) {
+      try {
+        await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+      } catch {
+        // Ignore if PRAGMA WAL unsupported on test/legacy executor
+      }
+    }
     await db.execAsync(MIGRATION_V1_SQL);
     try {
       await db.execAsync('ALTER TABLE local_location_queue ADD COLUMN battery_charging INTEGER');
@@ -104,25 +111,50 @@ export class SqliteClient {
   }
 
   async enqueueLocation(row: Omit<QueuedLocationRow, 'sync_status' | 'retry_count'>): Promise<void> {
+    await this.enqueueLocationsBatch([row]);
+  }
+
+  async enqueueLocationsBatch(
+    rows: Array<Omit<QueuedLocationRow, 'sync_status' | 'retry_count'>>,
+  ): Promise<void> {
+    if (rows.length === 0) return;
     const db = await this.getDb();
-    await db.runAsync(
-      `INSERT OR IGNORE INTO local_location_queue
+    const insertSql = `INSERT OR IGNORE INTO local_location_queue
        (client_record_id, device_id, latitude, longitude, accuracy_meters, altitude_meters, speed_mps, battery_percent, battery_charging, source, recorded_at, sync_status, retry_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0)`,
-      [
-        row.client_record_id,
-        row.device_id,
-        row.latitude,
-        row.longitude,
-        row.accuracy_meters,
-        row.altitude_meters,
-        row.speed_mps,
-        row.battery_percent,
-        row.battery_charging ?? null,
-        row.source,
-        row.recorded_at,
-      ],
-    );
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 0)`;
+
+    const toParams = (row: Omit<QueuedLocationRow, 'sync_status' | 'retry_count'>): SqliteParam[] => [
+      row.client_record_id,
+      row.device_id,
+      row.latitude,
+      row.longitude,
+      row.accuracy_meters,
+      row.altitude_meters,
+      row.speed_mps,
+      row.battery_percent,
+      row.battery_charging ?? null,
+      row.source,
+      row.recorded_at,
+    ];
+
+    if (rows.length === 1) {
+      const single = rows[0];
+      if (single) {
+        await db.runAsync(insertSql, toParams(single));
+      }
+      return;
+    }
+
+    await db.execAsync('BEGIN IMMEDIATE');
+    try {
+      for (const row of rows) {
+        await db.runAsync(insertSql, toParams(row));
+      }
+      await db.execAsync('COMMIT');
+    } catch (err) {
+      await db.execAsync('ROLLBACK').catch(() => {});
+      throw err;
+    }
   }
 
   async getPendingLocations(limit = 100): Promise<QueuedLocationRow[]> {

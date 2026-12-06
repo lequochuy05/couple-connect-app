@@ -57,14 +57,15 @@ public class CoupleDashboardService {
         var pairOpt = authorizationService.findActivePair(userId);
         boolean paired = pairOpt.isPresent();
 
-        LatestLocationsResponse locations = locationService.getLatestLocations(userId);
-        DailyScreenTimeResponse screenTime = screenTimeService.getDailyScreenTime(userId, todayLocal);
-        CoupleActivityComparisonResponse nighttime = activityService.getDailyActivity(userId, todayLocal);
-
         Instant selfLastSync = latestDeviceSync(userId);
         Instant partnerLastSync = pairOpt
                 .map(pair -> latestDeviceSync(pair.partnerOf(userId)))
                 .orElse(null);
+
+        LatestLocationsResponse locations = locationService.getLatestLocations(userId, pairOpt);
+        DailyScreenTimeResponse screenTime = screenTimeService.getDailyScreenTime(
+                userId, todayLocal, pairOpt, self, selfLastSync, partnerLastSync);
+        CoupleActivityComparisonResponse nighttime = activityService.getDailyActivity(userId, todayLocal, pairOpt, self);
         PartnerBatteryStatusResponse partnerBattery = locations.partnerBattery();
 
         List<NotificationResponse> recent = notificationService.listNotifications(userId, 0, 5).items();
@@ -83,9 +84,7 @@ public class CoupleDashboardService {
     }
 
     private Instant latestDeviceSync(UUID userId) {
-        return deviceRepository.findByUserIdAndActiveTrueOrderByLastSyncAtDesc(userId)
-                .stream()
-                .findFirst()
+        return deviceRepository.findFirstByUserIdAndActiveTrueOrderByLastSyncAtDesc(userId)
                 .map(DeviceEntity::getLastSyncAt)
                 .orElse(null);
     }

@@ -30,7 +30,7 @@ interface BlushTileMapProps {
 
 const INFERRED_MOVEMENT_WINDOW_MS = 180_000;
 
-export function BlushTileMap({
+function BlushTileMapComponent({
   selfLocation,
   partnerLocation,
   partnerName,
@@ -40,6 +40,7 @@ export function BlushTileMap({
   height = 340,
 }: BlushTileMapProps) {
   const webViewRef = useRef<WebView | null>(null);
+  const lastPushedJsonRef = useRef<string | null>(null);
   const [webReady, setWebReady] = useState(false);
   const [layerMode, setLayerMode] = useState<'street' | 'satellite'>('street');
   const [focusTarget, setFocusTarget] = useState<'BOTH' | 'PARTNER' | 'SELF'>(
@@ -139,13 +140,20 @@ export function BlushTileMap({
 
   const htmlSource = useMemo(() => ({ html: buildLeafletMapHtml() }), []);
 
-  const pushPayloadToWebView = useCallback(() => {
-    if (!webViewRef.current) return;
-    const serialized = JSON.stringify(mapPayload);
-    webViewRef.current.injectJavaScript(
-      `window.updateCoupleMap && window.updateCoupleMap(${serialized}); true;`,
-    );
-  }, [mapPayload]);
+  const pushPayloadToWebView = useCallback(
+    (force = false) => {
+      if (!webViewRef.current) return;
+      const serialized = JSON.stringify(mapPayload);
+      if (!force && serialized === lastPushedJsonRef.current) {
+        return;
+      }
+      lastPushedJsonRef.current = serialized;
+      webViewRef.current.injectJavaScript(
+        `window.updateCoupleMap && window.updateCoupleMap(${serialized}); true;`,
+      );
+    },
+    [mapPayload],
+  );
 
   useEffect(() => {
     if (webReady) {
@@ -225,8 +233,9 @@ export function BlushTileMap({
         showsVerticalScrollIndicator={false}
         style={{ flex: 1, backgroundColor: BLUSH_COLORS.primaryTint }}
         onLoadEnd={() => {
+          lastPushedJsonRef.current = null;
           setWebReady(true);
-          pushPayloadToWebView();
+          pushPayloadToWebView(true);
         }}
         onMessage={(event) => {
           if (event.nativeEvent.data === 'READY') {
@@ -418,3 +427,5 @@ export function BlushTileMap({
     </View>
   );
 }
+
+export const BlushTileMap = React.memo(BlushTileMapComponent);

@@ -20,7 +20,11 @@ import com.coupleconnect.websocket.RealtimeLocationSocketHandler;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -57,14 +61,25 @@ public class LocationService {
     }
 
     public BatchSyncAckResponse ingestBatch(UUID userId, LocationBatchRequest request) {
-        int accepted = 0;
         int deduplicated = 0;
         UUID lastDeviceId = null;
         LocationRecordEntity latestAccepted = null;
 
+        List<UUID> candidateIds = request.records().stream()
+                .map(LocationSampleInput::clientRecordId)
+                .distinct()
+                .toList();
+        Set<UUID> existingIds = new HashSet<>();
+        if (!candidateIds.isEmpty()) {
+            for (LocationRecordEntity existing : locationRecordRepository.findByUserIdAndClientRecordIdIn(userId, candidateIds)) {
+                existingIds.add(existing.getClientRecordId());
+            }
+        }
+
+        List<LocationRecordEntity> toInsert = new ArrayList<>();
         for (LocationSampleInput sample : request.records()) {
             lastDeviceId = sample.deviceId();
-            if (locationRecordRepository.existsByUserIdAndClientRecordId(userId, sample.clientRecordId())) {
+            if (!existingIds.add(sample.clientRecordId())) {
                 deduplicated++;
                 continue;
             }
@@ -81,13 +96,17 @@ public class LocationService {
             entity.setBatteryCharging(sample.batteryCharging());
             entity.setSource(sample.source());
             entity.setRecordedAt(sample.recordedAt());
-            locationRecordRepository.save(entity);
-            accepted++;
+            toInsert.add(entity);
 
             if (latestAccepted == null || entity.getRecordedAt().isAfter(latestAccepted.getRecordedAt())) {
                 latestAccepted = entity;
             }
         }
+
+        if (!toInsert.isEmpty()) {
+            locationRecordRepository.saveAll(toInsert);
+        }
+        int accepted = toInsert.size();
 
         if (lastDeviceId != null) {
             if (latestAccepted != null && latestAccepted.getBatteryPercent() != null) {
@@ -124,12 +143,15 @@ public class LocationService {
     }
 
     public LatestLocationsResponse getLatestLocations(UUID userId) {
+        return getLatestLocations(userId, authorizationService.findActivePair(userId));
+    }
+
+    public LatestLocationsResponse getLatestLocations(UUID userId, Optional<CouplePairEntity> activePairOpt) {
         LocationPointResponse selfPoint = locationRecordRepository.findFirstByUserIdOrderByRecordedAtDesc(userId)
                 .map(mapper::toLocationPoint)
                 .orElse(null);
         TelemetryStatus selfStatus = selfPoint != null ? TelemetryStatus.AVAILABLE : TelemetryStatus.NO_RECORDED_USAGE;
 
-        var activePairOpt = authorizationService.findActivePair(userId);
         if (activePairOpt.isEmpty()) {
             return new LatestLocationsResponse(selfStatus, selfPoint, TelemetryStatus.SHARING_DISABLED, null, null, null);
         }

@@ -1,0 +1,59 @@
+name: Couple Connect CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend Maven Test (Java 21 + ArchUnit + Testcontainers)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: couple-connect-backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run Maven tests
+        run: mvn -B test
+
+  mobile:
+    name: Mobile TypeScript, ESLint & Jest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: couple-connect-mobile
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: couple-connect-mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint architecture & code checks
+        run: npm run lint
+
+      - name: Run Jest test suite
+        run: npm test
+# Note: Native Android tests (`./gradlew :screen-time:testDebugUnitTest`) run locally
+# before releases because `couple-connect-mobile/android/` and private `.m4a` clips are gitignored.

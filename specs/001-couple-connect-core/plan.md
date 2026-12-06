@@ -13,7 +13,7 @@ Couple Connect is an Android-only mobile platform and Java 21 / Spring Boot 3.x 
 **Mobile Language/Runtime**: TypeScript (strict mode) on React Native + Expo Development Build (Expo SDK 52+), Kotlin (Android native modules in `modules/screen-time/android/`), Android `minSdkVersion` 26 (Android 8.0), `targetSdkVersion` 35 (Android 15)
 **Mobile Primary Dependencies**: Expo Router, Zustand, TanStack Query, Axios, React Hook Form, Zod, NativeWind, React Native Reanimated, React Native Maps, Expo Location, Expo Task Manager, Expo SQLite, Expo Secure Store, Expo Notifications, custom Kotlin Native Module (`UsageStatsManager`, `UsageEvents`, `FusedLocationProviderClient`, `WorkManager`, `GeofencingClient`, Foreground Service)
 **Backend Language/Version**: Java 21 (Eclipse Temurin / OpenJDK 21), Maven 3.9+
-**Backend Primary Dependencies**: Spring Boot 3.4.x, Spring Security, Spring Data MongoDB, Spring Validation, Spring WebSocket (STOMP), JJWT, MongoDB 7 / MongoDB Atlas, Firebase Admin SDK (FCM, optional), Springdoc OpenAPI (Swagger UI); Redis & SMTP mail deferred from MVP
+**Backend Primary Dependencies**: Spring Boot 3.4.x, Spring Security, Spring Data MongoDB, Spring Validation, Spring WebSocket (Raw WebSocket `/ws?token=...`), JJWT, MongoDB 7 / MongoDB Atlas, Firebase Admin SDK (FCM, optional), Springdoc OpenAPI (Swagger UI); Redis & SMTP mail deferred from MVP
 **Storage**: MongoDB 7 / MongoDB Atlas (`uuid-representation: standard`, auto-indexed collections, partial unique index for active 1:1 couple enforcement), Expo SQLite (mobile offline queue & local cache), Expo Secure Store (mobile JWT/refresh tokens)
 **Testing**: Mobile: Jest + React Native Testing Library + Kotlin JUnit/Robolectric; Backend: JUnit 5 + Mockito + Spring Security Test + MockMvc + Testcontainers MongoDB + ArchUnit; E2E & Physical Android Device Verification
 **Target Platform**: Android smartphones and tablets/foldables (`minSdk 26`, `targetSdk 35`); containerized Linux backend (Docker / Railway or Render)
@@ -32,7 +32,7 @@ Couple Connect is an Android-only mobile platform and Java 21 / Spring Boot 3.x 
 | II. Strict Layered Architecture | Mobile 4-layer (`presentation/`, `domain/`, `data/`, `infrastructure/`) with pure `domain/`; Backend (`config/`, `controller/`, `service/`, `repository/`, `entity/`, `dto/`, `mapper/`, `security/`, `exception/`, `websocket/`, `common/`) with no entity exposure or controller logic | PASS | Enforced in Project Structure below, [mobile-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/mobile-spec.md), and [backend-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/backend-spec.md) |
 | III. Explicit Consent & Ethical Telemetry | Mutual opt-in, independent revocable toggles, sanctioned Android APIs only, no `AccessibilityService`, no sleep inference | PASS | Enforced in [spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/spec.md), [data-model.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/data-model.md), and [openapi.yaml](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/contracts/openapi.yaml) |
 | IV. Android Native & Battery Stewardship | Expo Dev Build + Kotlin, adaptive GPS, visible foreground service, honest background states, SQLite queue | PASS | Designed in [research.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/research.md) and [mobile-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/mobile-spec.md) |
-| V. Security & Code Quality | Zero-trust couple isolation, BCrypt/JJWT, no hardcoded secrets, strict TS/Zod, Bean Validation, Flyway | PASS | Specified in [security-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/security-spec.md) and [backend-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/backend-spec.md) |
+| V. Security & Code Quality | Zero-trust couple isolation, BCrypt/JJWT, no hardcoded secrets, strict TS/Zod, Bean Validation, MongoDB schema/index discipline | PASS | Specified in [security-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/security-spec.md) and [backend-spec.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/backend-spec.md) |
 | VI. Verification & Real-Device Testing | Automated unit/integration/security tests + mandatory real Android hardware verification | PASS | Specified in [testing-strategy.md](file:///home/qhuy/Documents/Tools/couple-connect/specs/001-couple-connect-core/testing-strategy.md) |
 
 *Post-Design Re-Check*: Confirmed zero constitution violations across `data-model.md`, `contracts/`, `mobile-spec.md`, `backend-spec.md`, `security-spec.md`, and `testing-strategy.md`.
@@ -67,42 +67,41 @@ couple-connect/
 ├── .specify/                     # Spec Kit metadata, templates, scripts, constitution
 ├── .agents/skills/               # Spec Kit Antigravity skills
 ├── specs/001-couple-connect-core/# Single source of truth specifications
-├── docker-compose.yml            # Local PostgreSQL (+ optional Mailpit/Redis profiles)
-├── .github/workflows/            # CI/CD pipelines (backend Maven + mobile Jest/TS + EAS)
-├── docs/                         # Only deployment/runbook links pointing to Spec Kit or Postman export
-│   └── postman/                  # Postman collection exported from openapi.yaml
+├── docker-compose.yml            # Local MongoDB 7 profile
+├── docs/                         # Verification reports & operational runbooks
+│   └── verification-report.md    # Spec vs Code audit report
 ├── couple-connect-mobile/
 │   ├── app/                      # Expo Router route entrypoints (thin wrappers delegating to presentation/screens)
-│   ├── assets/                   # Fonts, icons, splash, notification icon
+│   ├── assets/                   # Fonts, icons, splash, notification sounds
 │   ├── modules/
 │   │   └── screen-time/
 │   │       ├── index.ts          # TypeScript Expo Modules API wrapper
-│   │       └── android/          # Kotlin native module (UsageStatsManager, UsageEvents, permissions, WorkManager)
+│   │       └── android/          # Kotlin native module (UsageStatsManager, UsageEvents, BedtimeAlarmHelper, GameSoundHelper, ApkUpdateHelper)
 │   └── src/
 │       ├── presentation/
-│       │   ├── screens/          # Screen components (Auth, Pairing, Dashboard, Map, ScreenTime, Nighttime, Notifications, Privacy)
-│       │   ├── components/       # Reusable UI primitives & state views (loading, empty, permission-required, error boundary)
+│       │   ├── screens/          # Screen components (Auth, Pairing, Dashboard, Map, ScreenTime, Nighttime, Notifications, Privacy, Profile, Games)
+│       │   ├── components/       # Reusable UI primitives, modals (Anniversary, AppUpdate, BedtimeNudge), & state views
 │       │   ├── layouts/          # Responsive screen shells for 360dp phones to tablets
 │       │   ├── navigation/       # Navigation guards, route helpers, deep links
 │       │   ├── hooks/            # Presentation hooks / ViewModels orchestrating domain use cases & TanStack Query
 │       │   └── stores/           # Zustand UI & session-state stores
 │       ├── domain/               # Pure TypeScript ONLY (zero React Native / Expo / Axios / SQLite imports)
-│       │   ├── entities/         # User, CouplePair, LocationPoint, ScreenTimeSummary, NighttimeReport, Geofence, Notification
-│       │   ├── value-objects/    # Coordinates, DistanceMeters, LocalDateRange, BedtimeWindow, TelemetryStatus
+│       │   ├── entities/         # User, CouplePair, LocationPoint, ScreenTimeSummary, NighttimeReport, Geofence, Notification, CaroGameState, DecisionWheelState
+│       │   ├── value-objects/    # CoupleAnniversary, CoupleGames, LovePingPresets, NighttimeStats, AppVersion
 │       │   ├── repositories/     # Pure TS repository interfaces
-│       │   └── usecases/         # Auth, Couple, Location, ScreenTime, Nighttime, Dashboard, Privacy use cases
+│       │   └── usecases/         # Auth, Couple, Location, ScreenTime, Nighttime, Dashboard, Privacy, AppUpdate, Game use cases
 │       ├── data/
-│       │   ├── repositories/     # Repository implementations coordinating remote & local datasources
-│       │   ├── datasources/      # Remote & local datasource interfaces/adapters
-│       │   ├── dto/              # API & SQLite DTOs + Zod runtime validators
-│       │   └── mappers/          # Explicit DTO <-> Domain Entity mappers
+│       │   ├── repositories/     # Repository implementations coordinating API & SQLite adapters
+│       │   └── dto/              # API & form Zod runtime validators
 │       ├── infrastructure/
 │       │   ├── api/              # Axios client, JWT refresh interceptor, endpoint clients
+│       │   ├── audio/            # GameSoundAdapter bridging to native GameSoundHelper
 │       │   ├── database/         # Expo SQLite schema, migrations, offline sync queue store
 │       │   ├── location/         # Expo Location, TaskManager background handler, Geofencing integration
 │       │   ├── screen-time/      # Bridge adapter to modules/screen-time Kotlin native module
+│       │   ├── updates/          # ApkUpdateNativeAdapter for OTA APK download & install
 │       │   ├── notifications/    # Expo Notifications + FCM token registration
-│       │   ├── websocket/        # STOMP WebSocket client + reconnect manager
+│       │   ├── realtime/         # Raw WebSocket client + reconnect manager
 │       │   └── native/           # SecureStore wrapper, app-state listener, battery optimization helper
 │       ├── shared/
 │       │   ├── constants/        # Error codes, interval presets, telemetry status labels
@@ -142,7 +141,7 @@ couple-connect/
 ## Key Architectural & Trade-Off Decisions
 
 1. **PostGIS Excluded from MVP**: Couple Connect queries latest partner coordinates, single-user date-range histories (indexed by `(user_id, recorded_at DESC)`), and point-to-point partner distance (Haversine formula in `common/HaversineUtil.java` and mobile `shared/utils/`). Client-side OS `GeofencingClient` monitors circular fences on-device. Adding PostGIS creates unnecessary container/managed-DB operational friction without current spatial-join queries. *Revisit trigger*: if future features require multi-user polygon queries or spatial clustering across thousands of points per query.
-2. **Redis Deferred from MVP**: Token validation uses stateless JWTs; refresh tokens are stored hashed in PostgreSQL (`refresh_tokens`); WebSocket uses Spring's `SimpleBroker` for single-instance Railway/Render deployment; per-IP auth rate limiting uses an in-memory Bucket4j/caffeine cache behind a replaceable interface. *Revisit trigger*: scaling backend beyond 1 instance (requires Redis STOMP broker relay or Pub/Sub + distributed rate limiting).
+2. **Redis Deferred from MVP**: Token validation uses stateless JWTs; refresh tokens are stored hashed in MongoDB (`refresh_tokens`); WebSocket uses Spring's single-instance `RealtimeLocationSocketHandler` (`/ws?token=...`) for Railway/Render deployment; per-IP auth rate limiting uses an in-memory Caffeine cache behind `AuthRateLimitFilter`. *Revisit trigger*: scaling backend beyond 1 instance (requires Redis Pub/Sub + distributed rate limiting).
 3. **Kotlin `UsageEvents` First, `UsageStatsManager.queryUsageStats` Cross-Check**: Android's pre-aggregated `queryUsageStats(INTERVAL_DAILY, ...)` buckets suffer from OEM rollover quirks and imprecise midnight boundaries. Reconstructing foreground intervals from `UsageEvents` (`MOVE_TO_FOREGROUND` / `ACTIVITY_RESUMED` -> `MOVE_TO_BACKGROUND` / `ACTIVITY_PAUSED` / `ACTIVITY_STOPPED`) yields accurate midnight-split durations and exact `lastRecordedActivityAt` timestamps for Module 5.
 
 ## Phased Delivery Roadmap (Post-Approval)

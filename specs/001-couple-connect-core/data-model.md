@@ -46,6 +46,7 @@ erDiagram
         uuid initiated_by FK
         varchar status
         timestamptz paired_at
+        date relationship_started_at
         timestamptz disconnected_at
         uuid disconnected_by FK
         timestamptz created_at
@@ -76,6 +77,9 @@ erDiagram
         varchar app_version
         varchar fcm_token
         boolean is_active
+        int battery_percent
+        boolean battery_charging
+        timestamptz battery_updated_at
         timestamptz last_sync_at
         timestamptz created_at
         timestamptz updated_at
@@ -227,7 +231,40 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+
+    caro_games {
+        uuid id PK
+        uuid couple_pair_id UK
+        int board_size
+        uuid player_x_user_id FK
+        uuid player_o_user_id FK
+        uuid current_turn_user_id FK
+        varchar status
+        uuid winner_user_id FK
+        array cells
+        int last_move_row
+        int last_move_col
+        array winning_cells
+        int round_number
+        map scores
+        int draws
+        timestamptz last_move_at
+    }
+
+    decision_wheels {
+        uuid id PK
+        uuid couple_pair_id UK
+        varchar title
+        array options
+        varchar last_spin_id
+        int last_winning_index
+        varchar last_winning_option
+        uuid last_spun_by_user_id FK
+        timestamptz last_spun_at
+    }
 ```
+
+> **Note (`password_reset_tokens`)**: Collection and retention/deletion hooks are reserved for `FR-005` (email-based password reset), which is deferred in the personal 2-user release in favor of authenticated `PUT /api/v1/users/me/password`.
 
 ## 2. Table Specifications & Constraints
 

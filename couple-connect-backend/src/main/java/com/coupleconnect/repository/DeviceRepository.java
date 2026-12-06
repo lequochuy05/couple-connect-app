@@ -9,6 +9,7 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 public interface DeviceRepository extends MongoRepository<DeviceEntity, UUID> {
     Optional<DeviceEntity> findByInstallationId(String installationId);
     Optional<DeviceEntity> findByIdAndUserId(UUID id, UUID userId);
+    Optional<DeviceEntity> findFirstByUserIdAndActiveTrueOrderByLastSyncAtDesc(UUID userId);
     List<DeviceEntity> findByUserIdAndActiveTrueOrderByLastSyncAtDesc(UUID userId);
     long deleteByUserId(UUID userId);
 }

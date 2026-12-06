@@ -14,7 +14,8 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @Document(collection = "notifications")
 @CompoundIndexes({
         @CompoundIndex(name = "idx_notif_recipient_created", def = "{'recipientUserId': 1, 'createdAt': -1}"),
-        @CompoundIndex(name = "idx_notif_recipient_read", def = "{'recipientUserId': 1, 'read': 1}")
+        @CompoundIndex(name = "idx_notif_recipient_read", def = "{'recipientUserId': 1, 'read': 1}"),
+        @CompoundIndex(name = "idx_notif_read_created", def = "{'read': 1, 'createdAt': 1}")
 })
 public class NotificationEntity extends BaseAuditableEntity {
 

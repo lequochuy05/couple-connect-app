@@ -332,12 +332,12 @@ export class LocationRepositoryImpl implements LocationRepository {
       .catch(() => ({ batteryPercent: null, batteryCharging: null }));
   }
 
-  private async enqueueLocationSample(
+  private toQueuedLocationRow(
     deviceId: string,
     sample: CapturedLocationSample,
     battery: { batteryPercent: number | null; batteryCharging: boolean | null },
-  ): Promise<void> {
-    await this.sqlite.enqueueLocation({
+  ) {
+    return {
       client_record_id: createUuidV4Fallback(),
       device_id: deviceId,
       latitude: sample.latitude,
@@ -350,7 +350,17 @@ export class LocationRepositoryImpl implements LocationRepository {
         battery.batteryCharging == null ? null : battery.batteryCharging ? 1 : 0,
       source: sample.source,
       recorded_at: sample.recordedAtIso,
-    });
+    };
+  }
+
+  private async enqueueLocationSample(
+    deviceId: string,
+    sample: CapturedLocationSample,
+    battery: { batteryPercent: number | null; batteryCharging: boolean | null },
+  ): Promise<void> {
+    await this.sqlite.enqueueLocation(
+      this.toQueuedLocationRow(deviceId, sample, battery),
+    );
   }
 
   getLatestLocations() {
@@ -486,9 +496,14 @@ export class LocationRepositoryImpl implements LocationRepository {
     }
 
     setBackgroundLocationListener(async (samples) => {
+      if (samples.length === 0) return;
       const battery = await this.readBatterySnapshot();
-      for (const sample of samples) {
-        await this.enqueueLocationSample(deviceId, sample, battery);
+      if (samples.length === 1 && samples[0]) {
+        await this.enqueueLocationSample(deviceId, samples[0], battery);
+      } else {
+        await this.sqlite.enqueueLocationsBatch(
+          samples.map((sample) => this.toQueuedLocationRow(deviceId, sample, battery)),
+        );
       }
       await this.flushPendingQueue().catch(() => {});
       await this.onBackgroundWake?.(deviceId).catch(() => {});

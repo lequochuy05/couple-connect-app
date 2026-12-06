@@ -7,7 +7,7 @@
 | Threat | Mitigation |
 | --- | --- |
 | **IDOR / Cross-couple data access** | Every query scopes by `principal.userId`; partner IDs are NEVER accepted from client request params — always derived server-side from `couple_pairs WHERE status = 'ACTIVE'`. |
-| **Stale partner access after disconnect or revocation** | Disconnecting or toggling sharing off updates PostgreSQL transactionally and notifies via WebSocket; every REST & WebSocket read re-evaluates `CoupleAuthorizationService` against current DB state. |
+| **Stale partner access after disconnect or revocation** | Disconnecting or toggling sharing off updates MongoDB atomically and notifies via WebSocket; every REST & WebSocket read re-evaluates `CoupleAuthorizationService` against current DB state. |
 | **Refresh token theft / replay** | Refresh tokens are 256-bit random opaque tokens stored SHA-256 hashed in `refresh_tokens`, grouped by `token_family_id`. Presenting an already-rotated token revokes the entire `token_family_id`. Mobile stores tokens exclusively in `Expo Secure Store`. |
 | **Brute-force login / invite code guessing** | `AuthRateLimitFilter` limits `/api/v1/auth/login`, `/api/v1/auth/password-reset/*`, and `/api/v1/couples/invitations/accept` per IP + account; invite codes use 8 uppercase alphanumeric chars from a `SecureRandom` source (~41 bits entropy) + 24h TTL + max 5 failed attempts lockout. |
 | **Privilege escalation / hidden tracking** | Zero `AccessibilityService`; foreground service notification required whenever background GPS runs; Android OS permission states tracked in `device_permissions` and changes surfaced to both partners. |

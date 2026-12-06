@@ -366,11 +366,12 @@ export function useCoupleMutations() {
 
 export function useLatestLocationsQuery() {
   const { isAuthenticated } = useSessionStore();
+  const isRealtimeConnected = useRealtimeStore((s) => s.isRealtimeConnected);
   return useQuery({
     queryKey: queryKeys.latestLocations,
     queryFn: () => getAppContainer().locationUseCases.getLatestLocations(),
     enabled: isAuthenticated,
-    refetchInterval: 10_000,
+    refetchInterval: isRealtimeConnected ? 45_000 : 10_000,
   });
 }
 
@@ -1168,11 +1169,12 @@ export function useAppUpdateActions() {
 
 export function useCaroGameQuery() {
   const { isAuthenticated } = useSessionStore();
+  const isRealtimeConnected = useRealtimeStore((s) => s.isRealtimeConnected);
   return useQuery({
     queryKey: queryKeys.caroGame,
     queryFn: () => getAppContainer().gameUseCases.getCaroGame(),
     enabled: isAuthenticated,
-    refetchInterval: 4_000,
+    refetchInterval: isRealtimeConnected ? 20_000 : 4_000,
   });
 }
 
@@ -1200,11 +1202,12 @@ export function useCaroMutations() {
 
 export function useDecisionWheelQuery() {
   const { isAuthenticated } = useSessionStore();
+  const isRealtimeConnected = useRealtimeStore((s) => s.isRealtimeConnected);
   return useQuery({
     queryKey: queryKeys.decisionWheel,
     queryFn: () => getAppContainer().gameUseCases.getDecisionWheel(),
     enabled: isAuthenticated,
-    refetchInterval: 5_000,
+    refetchInterval: isRealtimeConnected ? 25_000 : 5_000,
   });
 }
 

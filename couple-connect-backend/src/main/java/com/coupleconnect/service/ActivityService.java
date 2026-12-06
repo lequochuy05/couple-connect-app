@@ -5,6 +5,8 @@ import com.coupleconnect.dto.response.CoupleActivityComparisonResponse;
 import com.coupleconnect.dto.response.FactualNighttimeSummaryResponse;
 import com.coupleconnect.dto.response.NighttimeReportResponse;
 import com.coupleconnect.entity.ActivitySummaryEntity;
+import com.coupleconnect.entity.CouplePairEntity;
+import com.coupleconnect.entity.DevicePermissionEntity;
 import com.coupleconnect.entity.UserEntity;
 import com.coupleconnect.mapper.DomainDtoMapper;
 import com.coupleconnect.repository.ActivitySummaryRepository;
@@ -13,6 +15,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -42,8 +45,19 @@ public class ActivityService {
     }
 
     public CoupleActivityComparisonResponse getDailyActivity(UUID userId, LocalDate date) {
-        FactualNighttimeSummaryResponse self = getSingleUserSummary(userId, date, false);
-        FactualNighttimeSummaryResponse partner = getPartnerSummary(userId, date);
+        UserEntity selfUser = userService.requireActiveUser(userId);
+        Optional<CouplePairEntity> pairOpt = authorizationService.findActivePair(userId);
+        return getDailyActivity(userId, date, pairOpt, selfUser);
+    }
+
+    public CoupleActivityComparisonResponse getDailyActivity(
+            UUID userId,
+            LocalDate date,
+            Optional<CouplePairEntity> pairOpt,
+            UserEntity selfUser
+    ) {
+        FactualNighttimeSummaryResponse self = getSingleUserSummary(selfUser, date, false);
+        FactualNighttimeSummaryResponse partner = getPartnerSummary(userId, date, pairOpt);
         return new CoupleActivityComparisonResponse(self, partner);
     }
 
@@ -58,8 +72,9 @@ public class ActivityService {
         var pairOpt = authorizationService.findActivePair(userId);
         if (pairOpt.isPresent()) {
             UUID partnerId = pairOpt.get().partnerOf(userId);
-            if (authorizationService.canReadPartnerScreenTime(partnerId)) {
-                boolean hideAppNames = authorizationService.isPartnerHidingNighttimeAppNames(partnerId);
+            Optional<DevicePermissionEntity> partnerPerm = authorizationService.getLatestPermissions(partnerId);
+            if (partnerPerm.map(DevicePermissionEntity::isScreenTimeSharingEnabled).orElse(false)) {
+                boolean hideAppNames = partnerPerm.map(DevicePermissionEntity::isHideAppNamesInNighttime).orElse(false);
                 partnerDays = getSeries(partnerId, start, end, hideAppNames);
             }
         }
@@ -67,23 +82,26 @@ public class ActivityService {
         return new NighttimeReportResponse(selfDays, partnerDays);
     }
 
-    private FactualNighttimeSummaryResponse getPartnerSummary(UUID requesterId, LocalDate date) {
-        var pairOpt = authorizationService.findActivePair(requesterId);
+    private FactualNighttimeSummaryResponse getPartnerSummary(
+            UUID requesterId,
+            LocalDate date,
+            Optional<CouplePairEntity> pairOpt
+    ) {
         if (pairOpt.isEmpty()) {
             return mapper.disabledNighttimeSummary(date, "UTC", TelemetryStatus.SHARING_DISABLED);
         }
         UUID partnerId = pairOpt.get().partnerOf(requesterId);
-        if (!authorizationService.canReadPartnerScreenTime(partnerId)) {
-            UserEntity partner = userService.requireActiveUser(partnerId);
+        UserEntity partner = userService.requireActiveUser(partnerId);
+        Optional<DevicePermissionEntity> partnerPerm = authorizationService.getLatestPermissions(partnerId);
+        if (!partnerPerm.map(DevicePermissionEntity::isScreenTimeSharingEnabled).orElse(false)) {
             return mapper.disabledNighttimeSummary(date, partner.getTimezone(), TelemetryStatus.SHARING_DISABLED);
         }
-        boolean hideAppNames = authorizationService.isPartnerHidingNighttimeAppNames(partnerId);
-        return getSingleUserSummary(partnerId, date, hideAppNames);
+        boolean hideAppNames = partnerPerm.map(DevicePermissionEntity::isHideAppNamesInNighttime).orElse(false);
+        return getSingleUserSummary(partner, date, hideAppNames);
     }
 
-    private FactualNighttimeSummaryResponse getSingleUserSummary(UUID userId, LocalDate date, boolean hideAppNames) {
-        UserEntity user = userService.requireActiveUser(userId);
-        return activitySummaryRepository.findByUserIdAndLocalDate(userId, date)
+    private FactualNighttimeSummaryResponse getSingleUserSummary(UserEntity user, LocalDate date, boolean hideAppNames) {
+        return activitySummaryRepository.findByUserIdAndLocalDate(user.getId(), date)
                 .map(summary -> mapper.toNighttimeSummary(summary, hideAppNames))
                 .orElseGet(() -> mapper.disabledNighttimeSummary(date, user.getTimezone(), TelemetryStatus.NO_RECORDED_USAGE));
     }

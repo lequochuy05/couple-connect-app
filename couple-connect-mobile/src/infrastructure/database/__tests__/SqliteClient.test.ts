@@ -37,5 +37,34 @@ describe('SqliteClient', () => {
     expect(meta).toBe('2026-12-04T00:00:00Z');
     expect(executedSql.some((s) => s.includes('CREATE TABLE IF NOT EXISTS local_location_queue'))).toBe(true);
     expect(executedSql.some((s) => s.includes('INSERT OR IGNORE INTO local_location_queue'))).toBe(true);
+
+    await client.enqueueLocationsBatch([
+      {
+        client_record_id: '00000000-0000-4000-8000-000000000002',
+        device_id: 'dev-1',
+        latitude: 10.78,
+        longitude: 106.71,
+        accuracy_meters: 10,
+        altitude_meters: null,
+        speed_mps: 1.2,
+        battery_percent: 84,
+        source: 'BACKGROUND_FGS',
+        recorded_at: '2026-12-04T01:05:00Z',
+      },
+      {
+        client_record_id: '00000000-0000-4000-8000-000000000003',
+        device_id: 'dev-1',
+        latitude: 10.79,
+        longitude: 106.72,
+        accuracy_meters: 8,
+        altitude_meters: null,
+        speed_mps: 1.5,
+        battery_percent: 84,
+        source: 'BACKGROUND_FGS',
+        recorded_at: '2026-12-04T01:06:00Z',
+      },
+    ]);
+    expect(executedSql).toContain('BEGIN IMMEDIATE');
+    expect(executedSql).toContain('COMMIT');
   });
 });
