@@ -9,7 +9,7 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 @Document(collection = "devices")
-@CompoundIndex(name = "idx_device_user_active", def = "{'userId': 1, 'active': 1, 'lastSyncAt': -1}")
+@CompoundIndex(name = "idx_device_user_active_sync", def = "{'userId': 1, 'active': 1, 'lastSyncAt': -1}")
 public class DeviceEntity extends BaseAuditableEntity {
 
     @Id

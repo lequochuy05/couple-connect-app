@@ -16,7 +16,7 @@
 | **N+1 trong `ScreenTimeService.syncScreenTime`** | Mỗi ngày sync (`D` ngày × `A` app) gọi `touchLastSync` ở đầu mỗi vòng lặp ngày và gọi `findBy...AndPackageName` + `save(app)` riêng cho từng app (`~2*D*A` round-trip). | Tách `touchLastSync` ra khỏi vòng lặp ngày (chỉ cập nhật 1 lần cho mỗi `deviceId` riêng biệt); mỗi ngày tải toàn bộ `AppUsageRecordEntity` của `(userId, deviceId, localDate)` trong **1 query** (`findByUserIdAndDeviceIdAndLocalDate(...)`) rồi ghi hàng loạt bằng `saveAll(...)`. | `AppUsageRecordRepository.java`, `ScreenTimeService.java` |
 | **Truy vấn lặp trên `CoupleDashboardService`** | `getDashboard` gọi độc lập `locationService.getLatestLocations`, `screenTimeService.getDailyScreenTime`, `activityService.getDailyActivity`, làm lặp lại việc query `UserEntity`, `CouplePairEntity`, `DeviceEntity` tới **3–4 lần/request**. | Bổ sung các overload nhận sẵn `pairOpt`, `selfUser`, `selfLastSync`, `partnerLastSync` để giải quyết thông tin chung **1 lần duy nhất** trong `CoupleDashboardService`. Chuyển `latestDeviceSync` sang `findFirstByUserIdAndActiveTrueOrderByLastSyncAtDesc(...)`. | `CoupleDashboardService.java`, `LocationService.java`, `ScreenTimeService.java`, `ActivityService.java`, `DeviceRepository.java` |
 | **Đọc lặp quyền đối phương trong `ActivityService`** | Gọi riêng `canReadPartnerScreenTime` và `isPartnerHidingNighttimeAppNames` (2 query giống hệt nhau trên `device_permissions`). | Gộp thành **1 lần gọi** `authorizationService.getLatestPermissions(partnerId)` rồi đọc cả 2 cờ trên cùng document. | `ActivityService.java` |
-| **Index MongoDB thiếu trường sort/lọc** | `idx_device_user_active` trên `devices` thiếu `lastSyncAt: -1`; `notifications` thiếu index cho job dọn rác `RetentionCleanupJob.deleteByReadTrueAndCreatedAtBefore(...)`. | Bổ sung `lastSyncAt: -1` vào `idx_device_user_active` (`DeviceEntity.java`) và thêm `idx_notif_read_created` (`{'read': 1, 'createdAt': 1}`) trên `NotificationEntity.java`. | `DeviceEntity.java`, `NotificationEntity.java` |
+| **Index MongoDB thiếu trường sort/lọc** | `idx_device_user_active` trên `devices` thiếu `lastSyncAt: -1`; `notifications` thiếu index cho job dọn rác `RetentionCleanupJob.deleteByReadTrueAndCreatedAtBefore(...)`. | Bổ sung `lastSyncAt: -1` và đổi tên thành `idx_device_user_active_sync` (`DeviceEntity.java`, kèm dọn index cũ `idx_device_user_active` trong `MongoConfig.java`) và thêm `idx_notif_read_created` (`{'read': 1, 'createdAt': 1}`) trên `NotificationEntity.java`. | `DeviceEntity.java`, `MongoConfig.java`, `NotificationEntity.java` |
 
 ### 1.2 Mobile Location + Map + WebSocket + SQLite (`couple-connect-mobile/`)
 
@@ -51,7 +51,7 @@
 
 1. **Kiểm tra MongoDB dùng Index thật (`IXSCAN` thay vì `COLLSCAN`)**:
    - Kết nối tới MongoDB bằng `mongosh` và chạy:
-     - `db.devices.find({ userId: UUID("..."), active: true }).sort({ lastSyncAt: -1 }).limit(1).explain("executionStats")` → xác nhận `stage: "IXSCAN"` dùng `idx_device_user_active`.
+     - `db.devices.find({ userId: UUID("..."), active: true }).sort({ lastSyncAt: -1 }).limit(1).explain("executionStats")` → xác nhận `stage: "IXSCAN"` dùng `idx_device_user_active_sync`.
      - `db.location_records.find({ userId: UUID("..."), clientRecordId: { $in: [...] } }).explain("executionStats")` → xác nhận dùng `uq_loc_user_client`.
      - `db.notifications.find({ read: true, createdAt: { $lt: new Date() } }).explain("executionStats")` → xác nhận dùng `idx_notif_read_created`.
 2. **Kiểm tra giảm tải HTTP Polling & WebSocket trên máy Android**:
