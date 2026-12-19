@@ -61,7 +61,7 @@ export function describeNighttimeFactual(summary: FactualNighttimeSummary): stri
     : '';
   if (summary.lastRecordedActivityAt) {
     const lastAt = formatTimeLocal(summary.lastRecordedActivityAt, summary.timezone);
-    return `Ghi nhận ${usage} sử dụng trong khung giờ ngủ dự kiến, mốc cuối trong đêm lúc ${lastAt}${appPart}.`;
+    return `Ghi nhận ${usage} dùng máy sau giờ đi ngủ, tắt máy đi ngủ lúc ${lastAt}${appPart}.`;
   }
   return `Ghi nhận ${usage} sử dụng trong khung giờ ngủ dự kiến.`;
 }
@@ -109,4 +109,40 @@ export function formatShortDateVi(
 
   const weekday = VI_WEEKDAYS[new Date(targetUtc).getUTCDay()];
   return { title: `${weekday} · ${shortLabel}`, shortLabel };
+}
+
+export function formatNightSpanVi(
+  localDateIso: string,
+  expectedBedtime?: string | null,
+  expectedWakeTime?: string | null,
+  todayIso = todayLocalDateIso(),
+): { title: string; spanLabel: string; shortLabel: string } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(localDateIso.trim());
+  if (!match) {
+    const fallback = formatShortDateVi(localDateIso, todayIso);
+    return { title: fallback.title, spanLabel: fallback.title, shortLabel: fallback.shortLabel };
+  }
+
+  const crossMidnight =
+    expectedBedtime && expectedWakeTime ? expectedBedtime > expectedWakeTime : true;
+  if (!crossMidnight) {
+    const sameDay = formatShortDateVi(localDateIso, todayIso);
+    return { title: sameDay.title, spanLabel: sameDay.title, shortLabel: sameDay.shortLabel };
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const prevDate = new Date(Date.UTC(year, month - 1, day) - 86_400_000);
+  const prevDD = String(prevDate.getUTCDate()).padStart(2, '0');
+  const prevMM = String(prevDate.getUTCMonth() + 1).padStart(2, '0');
+  const curDD = String(day).padStart(2, '0');
+  const curMM = String(month).padStart(2, '0');
+
+  const spanLabel = `Đêm ${prevDD}/${prevMM} → ${curDD}/${curMM}`;
+  const shortLabel = `${prevDD}–${curDD}`;
+  const title =
+    localDateIso === todayIso ? `Đêm qua · ${prevDD}/${prevMM} → ${curDD}/${curMM}` : spanLabel;
+
+  return { title, spanLabel, shortLabel };
 }

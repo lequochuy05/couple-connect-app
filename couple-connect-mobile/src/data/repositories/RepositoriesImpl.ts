@@ -629,6 +629,7 @@ export class ScreenTimeRepositoryImpl implements ScreenTimeRepository {
         lastRecordedAppLabel: day.lastRecordedAppLabel
           ? formatAppDisplayName(day.lastRecordedAppLabel)
           : null,
+        postBedtimeUsageMs: day.postBedtimeUsageMs,
         apps: day.apps.map((app) => ({
           packageName: app.packageName,
           appLabel: formatAppDisplayName(app.appLabel, app.packageName),

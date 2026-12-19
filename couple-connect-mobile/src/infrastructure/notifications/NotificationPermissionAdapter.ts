@@ -16,8 +16,8 @@ import {
 import { NotificationItem, PartnerAlarmKind } from '@/domain/entities/models';
 import { OsPermissionStatus } from '@/shared/constants/telemetry';
 
-export const BEDTIME_CHANNEL_ID = 'bedtime-reminders-di-ngu-v3';
-export const WAKEUP_CHANNEL_ID = 'wakeup-calls-thuc-day-v1';
+export const BEDTIME_CHANNEL_ID = 'bedtime-reminders-di-ngu-v4';
+export const WAKEUP_CHANNEL_ID = 'wakeup-calls-thuc-day-v2';
 export const LOVE_PING_CHANNEL_ID = 'couple-love-pings-v1';
 export const GEOFENCE_ALERT_CHANNEL_ID = 'partner-geofence-alerts-v1';
 export const BEDTIME_SOUND_FILE = 'di_ngu.m4a';
@@ -49,7 +49,7 @@ function resolveAlarmSpec(
   if (kind === 'LOVE_PING') {
     const key = (soundKeyOverride || 'ping_nho_cuc_kit') as AlarmSoundKey;
     return {
-      channelId: 'love-ping-voice-v1',
+      channelId: 'love-ping-voice-v2',
       channelName: 'Nhắn iu 1 chạm (Voice & Rung)',
       soundFile: `${key}.m4a`,
       soundKey: key,
@@ -180,10 +180,10 @@ export class NotificationPermissionAdapter {
         enableLights: true,
         lightColor: '#db2777',
         sound: spec.soundFile,
-        bypassDnd: true,
+        bypassDnd: false,
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         audioAttributes: {
-          usage: Notifications.AndroidAudioUsage.ALARM,
+          usage: Notifications.AndroidAudioUsage.NOTIFICATION,
           contentType: Notifications.AndroidAudioContentType.SONIFICATION,
         },
       });

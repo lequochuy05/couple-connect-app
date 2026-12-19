@@ -6,6 +6,7 @@ import {
 import {
   describeNighttimeFactual,
   formatDurationVi,
+  formatNightSpanVi,
   formatShortDateVi,
   sanitizeInviteCode,
 } from '@/domain/value-objects/NighttimeStats';
@@ -129,6 +130,27 @@ describe('Domain Value Objects & UseCases', () => {
     expect(formatShortDateVi('2026-11-29', '2026-12-04')).toEqual({
       title: 'CN · 29/11',
       shortLabel: '29/11',
+    });
+
+    expect(formatNightSpanVi('2026-12-19', '23:30', '07:00', '2026-12-19')).toEqual({
+      title: 'Đêm qua · 18/12 → 19/12',
+      spanLabel: 'Đêm 18/12 → 19/12',
+      shortLabel: '18–19',
+    });
+    expect(formatNightSpanVi('2026-12-17', '23:30', '07:00', '2026-12-19')).toEqual({
+      title: 'Đêm 16/12 → 17/12',
+      spanLabel: 'Đêm 16/12 → 17/12',
+      shortLabel: '16–17',
+    });
+    expect(formatNightSpanVi('2026-12-01', '23:00', '07:00', '2026-12-19')).toEqual({
+      title: 'Đêm 30/11 → 01/12',
+      spanLabel: 'Đêm 30/11 → 01/12',
+      shortLabel: '30–01',
+    });
+    expect(formatNightSpanVi('2026-12-19', '01:00', '07:00', '2026-12-19')).toEqual({
+      title: 'Hôm nay · 19/12',
+      spanLabel: 'Hôm nay · 19/12',
+      shortLabel: '19/12',
     });
   });
 });

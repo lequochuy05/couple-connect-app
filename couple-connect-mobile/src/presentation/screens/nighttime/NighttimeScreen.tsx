@@ -23,7 +23,7 @@ import {
 import {
   describeNighttimeFactual,
   formatDurationVi,
-  formatShortDateVi,
+  formatNightSpanVi,
   formatTimeLocal,
   todayLocalDateIso,
 } from '@/domain/value-objects/NighttimeStats';
@@ -227,13 +227,22 @@ export function NighttimeScreen() {
               </Text>
               <View className="mt-2 flex-row flex-wrap gap-3 border-t border-white/15 pt-3">
                 <Text className="text-xs text-white/75">
+                  {formatNightSpanVi(
+                    partnerToday.localDate,
+                    partnerToday.expectedBedtime,
+                    partnerToday.expectedWakeTime,
+                  ).spanLabel}
+                </Text>
+                <Text className="text-xs text-white/75">
                   Mốc dự kiến: {partnerToday.expectedBedtime ?? '--:--'} →{' '}
                   {partnerToday.expectedWakeTime ?? '--:--'}
                 </Text>
-                <Text className="text-xs text-white/75">
-                  {partnerToday.lastRecordedActivityAt && (partnerToday.postBedtimeUsageMs ?? 0) > 0
-                    ? `Hoạt động cuối trong đêm: ${formatTimeLocal(partnerToday.lastRecordedActivityAt, partnerToday.timezone)}`
-                    : 'Không dùng ban đêm'}
+                <Text className="text-xs text-white/90 font-semibold">
+                  {partnerToday.telemetryStatus !== 'AVAILABLE'
+                    ? 'Chưa có dữ liệu'
+                    : partnerToday.lastRecordedActivityAt && (partnerToday.postBedtimeUsageMs ?? 0) > 0
+                      ? `Giờ tắt máy đi ngủ: ${formatTimeLocal(partnerToday.lastRecordedActivityAt, partnerToday.timezone)}${partnerToday.lastRecordedAppLabel ? ` (${formatAppDisplayName(partnerToday.lastRecordedAppLabel)})` : ''}`
+                      : `Giờ tắt máy đi ngủ: Đúng giờ (trước ${partnerToday.expectedBedtime ?? '23:00'})`}
                 </Text>
               </View>
             </View>
@@ -247,7 +256,7 @@ export function NighttimeScreen() {
         <Card>
           <SectionHeader
             title={`Lịch sử 7 đêm gần đây (${partnerName ?? 'Người yêu'})`}
-            subtitle="Số phút dùng máy sau giờ đi ngủ dự kiến"
+            subtitle="Thống kê xuyên đêm (từ giờ đi ngủ đến giờ thức dậy)"
           />
           {nighttimeReport.isLoading ? (
             <LoadingState />
@@ -282,7 +291,11 @@ export function NighttimeScreen() {
                         : ms === 0
                           ? '#86efac'
                           : BLUSH_COLORS.primary;
-                      const { shortLabel } = formatShortDateVi(day.localDate);
+                      const { shortLabel } = formatNightSpanVi(
+                        day.localDate,
+                        day.expectedBedtime,
+                        day.expectedWakeTime,
+                      );
 
                       return (
                         <View key={`bar-${day.localDate}`} className="flex-1 items-center">
@@ -310,7 +323,11 @@ export function NighttimeScreen() {
                   {/* Compact Scannable Rows */}
                   {partnerDays.map((day, index) => {
                     const isLast = index === partnerDays.length - 1;
-                    const { title } = formatShortDateVi(day.localDate);
+                    const { title } = formatNightSpanVi(
+                      day.localDate,
+                      day.expectedBedtime,
+                      day.expectedWakeTime,
+                    );
                     const available = day.telemetryStatus === 'AVAILABLE';
                     const ms = day.postBedtimeUsageMs ?? 0;
                     const lastTime = formatTimeLocal(day.lastRecordedActivityAt, day.timezone);
@@ -330,8 +347,8 @@ export function NighttimeScreen() {
                           {available ? (
                             <Text className="mt-0.5 text-xs text-muted" numberOfLines={1}>
                               {day.lastRecordedActivityAt && ms > 0
-                                ? `Hoạt động cuối trong đêm ${lastTime}${appName ? ` · ${appName}` : ''}`
-                                : 'Không dùng ban đêm'}
+                                ? `Tắt máy đi ngủ lúc ${lastTime}${appName ? ` · ${appName}` : ''}`
+                                : `Tắt máy đúng giờ${day.expectedBedtime ? ` (trước ${day.expectedBedtime})` : ''}`}
                             </Text>
                           ) : null}
                         </View>

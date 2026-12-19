@@ -100,9 +100,11 @@ public class ScreenTimeService {
             record.setCollectedAt(day.collectedAt());
             screenTimeRecordRepository.save(record);
 
-            long postBedtimeTotalMs = 0L;
+            long appNightSum = 0L;
             Instant latestActivityAt = day.lastRecordedActivityAt();
             String latestAppLabel = day.lastRecordedAppLabel();
+            Instant fallbackNightAt = null;
+            String fallbackNightLabel = null;
 
             Map<String, AppUsageRecordEntity> existingAppsByPkg = new LinkedHashMap<>();
             if (!day.apps().isEmpty()) {
@@ -133,14 +135,25 @@ public class ScreenTimeService {
                 app.setLastUsedAt(appInput.lastUsedAt());
                 appsToSave.add(app);
 
-                postBedtimeTotalMs += appInput.nighttimeMs();
-                if (appInput.lastUsedAt() != null && (latestActivityAt == null || appInput.lastUsedAt().isAfter(latestActivityAt))) {
-                    latestActivityAt = appInput.lastUsedAt();
-                    latestAppLabel = appInput.appLabel();
+                appNightSum += appInput.nighttimeMs();
+                if (appInput.nighttimeMs() > 0L
+                        && appInput.lastUsedAt() != null
+                        && (fallbackNightAt == null || appInput.lastUsedAt().isAfter(fallbackNightAt))) {
+                    fallbackNightAt = appInput.lastUsedAt();
+                    fallbackNightLabel = appInput.appLabel();
                 }
             }
             if (!appsToSave.isEmpty()) {
                 appUsageRecordRepository.saveAll(appsToSave);
+            }
+
+            long postBedtimeTotalMs = day.postBedtimeUsageMs() != null ? day.postBedtimeUsageMs() : appNightSum;
+            if (postBedtimeTotalMs <= 0L) {
+                latestActivityAt = null;
+                latestAppLabel = null;
+            } else if (latestActivityAt == null) {
+                latestActivityAt = fallbackNightAt;
+                latestAppLabel = fallbackNightLabel;
             }
 
             // Recompute strictly factual daily & nighttime ActivitySummary (zero sleep inference)

@@ -243,6 +243,7 @@ class CoupleConnectEndToEndIntegrationTest extends IntegrationTestBase {
                 .andExpect(jsonPath("$.expectedBedtime").value("23:00"));
 
         Instant lateNight = todayHcm.atTime(2, 30).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+        Instant daytime = todayHcm.atTime(10, 25).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
         ScreenTimeSyncRequest syncRequest = new ScreenTimeSyncRequest(List.of(
                 new DailyScreenTimeSyncItem(
                         aliceDevice.id(),
@@ -254,7 +255,11 @@ class CoupleConnectEndToEndIntegrationTest extends IntegrationTestBase {
                         now,
                         lateNight,
                         "TikTok",
-                        List.of(new AppUsageInput("com.zhiliaoapp.musically", "TikTok", "SOCIAL", 5_400_000L, 5_400_000L, lateNight))
+                        List.of(
+                                new AppUsageInput("com.zhiliaoapp.musically", "TikTok", "SOCIAL", 5_400_000L, 5_400_000L, lateNight),
+                                new AppUsageInput("com.coupleconnect.app", "Couple Connect", "OTHER", 1_200_000L, 0L, daytime)
+                        ),
+                        7_200_000L
                 )
         ));
         mockMvc.perform(post("/api/v1/screen-time/sync")
@@ -269,8 +274,9 @@ class CoupleConnectEndToEndIntegrationTest extends IntegrationTestBase {
                         .header("Authorization", "Bearer " + bob.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.partner.expectedBedtime").value("23:00"))
-                .andExpect(jsonPath("$.partner.postBedtimeUsageMs").value(5_400_000L))
+                .andExpect(jsonPath("$.partner.postBedtimeUsageMs").value(7_200_000L))
                 .andExpect(jsonPath("$.partner.lastRecordedAppLabel").value("TikTok"))
+                .andExpect(jsonPath("$.partner.lastRecordedActivityAt").value(lateNight.toString()))
                 .andExpect(jsonPath("$.partner.telemetryStatus").value("AVAILABLE"));
 
         mockMvc.perform(get("/api/v1/dashboard")
@@ -278,7 +284,7 @@ class CoupleConnectEndToEndIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paired").value(true))
                 .andExpect(jsonPath("$.locations.partnerLocation.latitude").value(10.776889))
-                .andExpect(jsonPath("$.nighttimeLatest.partner.postBedtimeUsageMs").value(5_400_000L));
+                .andExpect(jsonPath("$.nighttimeLatest.partner.postBedtimeUsageMs").value(7_200_000L));
 
         // Isolation check: Charlie has no active pair and cannot query partner history or screen time
         mockMvc.perform(get("/api/v1/locations/history")

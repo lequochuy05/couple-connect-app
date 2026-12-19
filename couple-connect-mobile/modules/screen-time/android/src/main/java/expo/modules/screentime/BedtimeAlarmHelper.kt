@@ -10,6 +10,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -24,10 +25,16 @@ import android.os.VibratorManager
 
 object BedtimeAlarmHelper {
 
-  const val BEDTIME_ALARM_CHANNEL_ID = "bedtime-reminders-di-ngu-v3"
-  const val WAKEUP_ALARM_CHANNEL_ID = "wakeup-calls-thuc-day-v1"
-  const val LOVE_PING_ALARM_CHANNEL_ID = "love-ping-voice-v1"
-  const val ALERT_HEADSUP_CHANNEL_ID = "partner-alarm-headsup-v4"
+  const val BEDTIME_ALARM_CHANNEL_ID = "bedtime-reminders-di-ngu-v4"
+  const val WAKEUP_ALARM_CHANNEL_ID = "wakeup-calls-thuc-day-v2"
+  const val LOVE_PING_ALARM_CHANNEL_ID = "love-ping-voice-v2"
+  const val ALERT_HEADSUP_CHANNEL_ID = "partner-alarm-headsup-v5"
+  private val LEGACY_CHANNEL_IDS = listOf(
+    "bedtime-reminders-di-ngu-v3",
+    "wakeup-calls-thuc-day-v1",
+    "love-ping-voice-v1",
+    "partner-alarm-headsup-v4"
+  )
   const val GENERAL_NOTIFICATION_CHANNEL_ID = "partner-general-v1"
   const val LOVE_PING_CHANNEL_ID = "couple-love-pings-v1"
   const val GEOFENCE_ALERT_CHANNEL_ID = "partner-geofence-alerts-v1"
@@ -55,7 +62,7 @@ object BedtimeAlarmHelper {
     "ping_nho_hon_thuong"
   )
 
-  private val mainHandler = Handler(Looper.getMainLooper())
+  private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
   private val seenLock = Any()
   private val seenNotificationIds = LinkedHashSet<String>()
   private var mediaPlayer: MediaPlayer? = null
@@ -116,11 +123,67 @@ object BedtimeAlarmHelper {
     }
   }
 
-  private fun alarmAudioAttributes(): AudioAttributes =
+  internal data class PlaybackPolicy(
+    val allowAudio: Boolean,
+    val allowVibration: Boolean
+  )
+
+  internal fun evaluatePlaybackPolicy(
+    ringerMode: Int,
+    mediaVolume: Int,
+    ringVolume: Int,
+    notificationVolume: Int,
+    interruptionFilter: Int
+  ): PlaybackPolicy {
+    if (interruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
+      interruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+    ) {
+      return PlaybackPolicy(allowAudio = false, allowVibration = false)
+    }
+    return when (ringerMode) {
+      AudioManager.RINGER_MODE_SILENT -> PlaybackPolicy(allowAudio = false, allowVibration = false)
+      AudioManager.RINGER_MODE_VIBRATE -> PlaybackPolicy(allowAudio = false, allowVibration = true)
+      AudioManager.RINGER_MODE_NORMAL -> {
+        if (mediaVolume <= 0 || (ringVolume <= 0 && notificationVolume <= 0)) {
+          PlaybackPolicy(allowAudio = false, allowVibration = false)
+        } else {
+          PlaybackPolicy(allowAudio = true, allowVibration = true)
+        }
+      }
+      else -> PlaybackPolicy(allowAudio = false, allowVibration = false)
+    }
+  }
+
+  private fun resolvePlaybackPolicy(context: Context): PlaybackPolicy {
+    val appContext = context.applicationContext
+    val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+      ?: return PlaybackPolicy(allowAudio = false, allowVibration = false)
+    val notifManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    val ringerMode = audioManager.ringerMode
+    val mediaVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+    val ringVol = audioManager.getStreamVolume(AudioManager.STREAM_RING)
+    val notifVol = audioManager.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+    val filter = notifManager?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL
+    return evaluatePlaybackPolicy(ringerMode, mediaVol, ringVol, notifVol, filter)
+  }
+
+  private fun voiceMediaAudioAttributes(): AudioAttributes =
     AudioAttributes.Builder()
-      .setUsage(AudioAttributes.USAGE_ALARM)
+      .setUsage(AudioAttributes.USAGE_MEDIA)
+      .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+      .build()
+
+  private fun notificationAudioAttributes(): AudioAttributes =
+    AudioAttributes.Builder()
+      .setUsage(AudioAttributes.USAGE_NOTIFICATION)
       .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
       .build()
+
+  private fun deleteLegacyChannels(manager: NotificationManager) {
+    for (oldId in LEGACY_CHANNEL_IDS) {
+      runCatching { manager.deleteNotificationChannel(oldId) }
+    }
+  }
 
   fun markNotificationSeenIfNew(notificationId: String?): Boolean {
     if (notificationId.isNullOrBlank()) {
@@ -198,35 +261,36 @@ object BedtimeAlarmHelper {
     manager: NotificationManager,
     soundKey: String? = "di_ngu"
   ) {
+    deleteLegacyChannels(manager)
     val soundUri = resolveSoundUri(context, soundKey)
     val channel = NotificationChannel(
       channelIdFor(soundKey),
       channelNameFor(soundKey),
       NotificationManager.IMPORTANCE_HIGH
     ).apply {
-      setSound(soundUri, alarmAudioAttributes())
+      setSound(soundUri, notificationAudioAttributes())
       enableVibration(true)
       vibrationPattern = ALARM_VIBRATION_TIMINGS
       enableLights(true)
       lightColor = 0xFFDB2777.toInt()
-      setBypassDnd(true)
+      setBypassDnd(false)
       lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     }
     manager.createNotificationChannel(channel)
   }
 
   fun ensureHeadsUpChannel(manager: NotificationManager) {
+    deleteLegacyChannels(manager)
     val channel = NotificationChannel(
       ALERT_HEADSUP_CHANNEL_ID,
-      "Báo động đi ngủ & Gọi dậy (Nổi & Màn hình khóa)",
+      "Nhắc nhở đi ngủ & Voice (Nổi & Màn hình khóa)",
       NotificationManager.IMPORTANCE_HIGH
     ).apply {
       setSound(null, null)
-      enableVibration(true)
-      vibrationPattern = longArrayOf(0, 100)
+      enableVibration(false)
       enableLights(true)
       lightColor = 0xFFDB2777.toInt()
-      setBypassDnd(true)
+      setBypassDnd(false)
       lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     }
     manager.createNotificationChannel(channel)
@@ -241,48 +305,58 @@ object BedtimeAlarmHelper {
     val appContext = context.applicationContext
     stopAlarm(appContext)
     val safeDurationMs = durationMs.coerceIn(3_000L, 60_000L)
+    val policy = resolvePlaybackPolicy(appContext)
+
+    if (!policy.allowAudio && !policy.allowVibration) {
+      // Intentionally muted to honor phone Silent / DND / zero volume settings.
+      return true
+    }
 
     var audioStarted = false
-    try {
-      val soundUri = resolveSoundUri(appContext, soundKey)
-      val player = MediaPlayer().apply {
-        setAudioAttributes(alarmAudioAttributes())
-        setDataSource(appContext, soundUri)
-        isLooping = true
-        setVolume(1.0f, 1.0f)
-        prepare()
-        start()
+    if (policy.allowAudio) {
+      try {
+        val soundUri = resolveSoundUri(appContext, soundKey)
+        val player = MediaPlayer().apply {
+          setAudioAttributes(voiceMediaAudioAttributes())
+          setDataSource(appContext, soundUri)
+          isLooping = true
+          setVolume(1.0f, 1.0f)
+          prepare()
+          start()
+        }
+        mediaPlayer = player
+        audioStarted = true
+      } catch (_: Exception) {
+        mediaPlayer?.release()
+        mediaPlayer = null
       }
-      mediaPlayer = player
-      audioStarted = true
-    } catch (_: Exception) {
-      mediaPlayer?.release()
-      mediaPlayer = null
     }
 
     var vibrationStarted = false
-    try {
-      val vibrator = resolveVibrator(appContext)
-      if (vibrator != null && vibrator.hasVibrator()) {
-        val effect = if (vibrator.hasAmplitudeControl()) {
-          VibrationEffect.createWaveform(ALARM_VIBRATION_TIMINGS, ALARM_VIBRATION_AMPLITUDES, 0)
-        } else {
-          VibrationEffect.createWaveform(ALARM_VIBRATION_TIMINGS, 0)
+    if (policy.allowVibration) {
+      try {
+        val vibrator = resolveVibrator(appContext)
+        if (vibrator != null && vibrator.hasVibrator()) {
+          val effect = if (vibrator.hasAmplitudeControl()) {
+            VibrationEffect.createWaveform(ALARM_VIBRATION_TIMINGS, ALARM_VIBRATION_AMPLITUDES, 0)
+          } else {
+            VibrationEffect.createWaveform(ALARM_VIBRATION_TIMINGS, 0)
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val vibAttrs = VibrationAttributes.Builder()
+              .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+              .build()
+            vibrator.vibrate(effect, vibAttrs)
+          } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(effect, notificationAudioAttributes())
+          }
+          activeVibrator = vibrator
+          vibrationStarted = true
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-          val vibAttrs = VibrationAttributes.Builder()
-            .setUsage(VibrationAttributes.USAGE_ALARM)
-            .build()
-          vibrator.vibrate(effect, vibAttrs)
-        } else {
-          @Suppress("DEPRECATION")
-          vibrator.vibrate(effect, alarmAudioAttributes())
-        }
-        activeVibrator = vibrator
-        vibrationStarted = true
+      } catch (_: Exception) {
+        activeVibrator = null
       }
-    } catch (_: Exception) {
-      activeVibrator = null
     }
 
     if (audioStarted || vibrationStarted) {
@@ -355,7 +429,7 @@ object BedtimeAlarmHelper {
         .setContentTitle(title)
         .setContentText(body)
         .setStyle(Notification.BigTextStyle().bigText(body))
-        .setCategory(Notification.CATEGORY_ALARM)
+        .setCategory(Notification.CATEGORY_MESSAGE)
         .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setColor(0xFFDB2777.toInt())
         .setAutoCancel(true)
@@ -537,7 +611,7 @@ object BedtimeAlarmHelper {
     if (wakeScreen) {
       wakeScreenBriefly(appContext)
     }
-    if (pulseHeartbeat) {
+    if (pulseHeartbeat && resolvePlaybackPolicy(appContext).allowVibration) {
       try {
         resolveVibrator(appContext)?.vibrate(
           VibrationEffect.createWaveform(HEARTBEAT_VIBRATION, -1)

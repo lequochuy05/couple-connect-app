@@ -48,8 +48,17 @@ export class ScreenTimeNativeAdapter {
     if (!this.isAvailable()) {
       return [];
     }
+    const safeDays = Math.max(1, daysBack);
     const endUtcMs = Date.now();
-    const startUtcMs = endUtcMs - Math.max(1, daysBack) * 24 * 60 * 60 * 1000;
-    return collectUsageSummary(startUtcMs, endUtcMs, timezoneId, expectedBedtime, expectedWakeTime);
+    // Fetch one extra preceding day so the earliest returned morning includes the prior evening's bedtime window.
+    const startUtcMs = endUtcMs - (safeDays + 1) * 24 * 60 * 60 * 1000;
+    const reports = await collectUsageSummary(
+      startUtcMs,
+      endUtcMs,
+      timezoneId,
+      expectedBedtime,
+      expectedWakeTime,
+    );
+    return reports.slice(-safeDays);
   }
 }

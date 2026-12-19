@@ -15,6 +15,7 @@ jest.mock('expo-notifications', () => ({
   },
   AndroidAudioUsage: {
     ALARM: 4,
+    NOTIFICATION: 5,
   },
   AndroidAudioContentType: {
     SONIFICATION: 4,
@@ -98,40 +99,40 @@ describe('NotificationPermissionAdapter', () => {
     await adapter.ensureAlarmChannel('BEDTIME');
     await adapter.ensureAlarmChannel('WAKEUP');
 
-    expect(BEDTIME_CHANNEL_ID).toBe('bedtime-reminders-di-ngu-v3');
+    expect(BEDTIME_CHANNEL_ID).toBe('bedtime-reminders-di-ngu-v4');
     expect(BEDTIME_SOUND_FILE).toBe('di_ngu.m4a');
-    expect(WAKEUP_CHANNEL_ID).toBe('wakeup-calls-thuc-day-v1');
+    expect(WAKEUP_CHANNEL_ID).toBe('wakeup-calls-thuc-day-v2');
     expect(WAKEUP_SOUND_FILE).toBe('thuc_day.m4a');
 
     expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith(
-      'bedtime-reminders-di-ngu-v3',
+      'bedtime-reminders-di-ngu-v4',
       expect.objectContaining({
         name: 'Nhắc nhở đi ngủ (Chuông to & Rung)',
         importance: 7,
         sound: 'di_ngu.m4a',
         vibrationPattern: BEDTIME_VIBRATION_PATTERN,
         enableVibrate: true,
-        bypassDnd: true,
+        bypassDnd: false,
         lockscreenVisibility: 1,
         audioAttributes: {
-          usage: 4,
+          usage: 5,
           contentType: 4,
         },
       }),
     );
 
     expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith(
-      'wakeup-calls-thuc-day-v1',
+      'wakeup-calls-thuc-day-v2',
       expect.objectContaining({
         name: 'Gọi dậy (Chuông to & Rung)',
         importance: 7,
         sound: 'thuc_day.m4a',
         vibrationPattern: BEDTIME_VIBRATION_PATTERN,
         enableVibrate: true,
-        bypassDnd: true,
+        bypassDnd: false,
         lockscreenVisibility: 1,
         audioAttributes: {
-          usage: 4,
+          usage: 5,
           contentType: 4,
         },
       }),
@@ -192,7 +193,7 @@ describe('NotificationPermissionAdapter', () => {
         title: 'Gọi dậy',
         body: 'Dậy đi nào!',
         sound: 'thuc_day.m4a',
-        channelId: 'wakeup-calls-thuc-day-v1',
+        channelId: 'wakeup-calls-thuc-day-v2',
       },
       trigger: null,
     });

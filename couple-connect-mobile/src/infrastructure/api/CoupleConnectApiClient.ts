@@ -54,6 +54,7 @@ export interface ScreenTimeDaySyncPayload {
   collectedAt: string;
   lastRecordedActivityAt: string | null;
   lastRecordedAppLabel: string | null;
+  postBedtimeUsageMs?: number | null;
   apps: AppUsageItem[];
 }
 

@@ -22,6 +22,33 @@ public record DailyScreenTimeSyncItem(
         @NotNull Instant collectedAt,
         Instant lastRecordedActivityAt,
         @Size(max = 120) String lastRecordedAppLabel,
-        @NotNull List<@Valid AppUsageInput> apps
+        @NotNull List<@Valid AppUsageInput> apps,
+        @Min(0) @Max(86_400_000L) Long postBedtimeUsageMs
 ) {
+    public DailyScreenTimeSyncItem(
+            UUID deviceId,
+            LocalDate localDate,
+            String timezone,
+            long totalForegroundMs,
+            int appLaunchCount,
+            TelemetryStatus telemetryStatus,
+            Instant collectedAt,
+            Instant lastRecordedActivityAt,
+            String lastRecordedAppLabel,
+            List<AppUsageInput> apps
+    ) {
+        this(
+                deviceId,
+                localDate,
+                timezone,
+                totalForegroundMs,
+                appLaunchCount,
+                telemetryStatus,
+                collectedAt,
+                lastRecordedActivityAt,
+                lastRecordedAppLabel,
+                apps,
+                null
+        );
+    }
 }

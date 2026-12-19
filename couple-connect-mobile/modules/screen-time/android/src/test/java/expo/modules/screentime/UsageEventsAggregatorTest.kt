@@ -43,13 +43,15 @@ class UsageEventsAggregatorTest {
     val dec3 = result[0]
     assertEquals("2026-12-03", dec3.localDate)
     assertEquals(60 * 60_000L, dec3.totalForegroundMs)
-    assertEquals(30 * 60_000L, dec3.postBedtimeUsageMs)
+    assertEquals(0L, dec3.postBedtimeUsageMs)
+    assertNull(dec3.lastRecordedActivityAtMs)
     assertEquals("AVAILABLE", dec3.telemetryStatus)
 
     val dec4 = result[1]
     assertEquals("2026-12-04", dec4.localDate)
     assertEquals(90 * 60_000L, dec4.totalForegroundMs)
-    assertEquals(90 * 60_000L, dec4.postBedtimeUsageMs)
+    // Sleep night ending Dec 4 combines Dec 3 23:00-23:30 (30m) + Dec 4 01:00-02:30 (90m) = 120m
+    assertEquals(120 * 60_000L, dec4.postBedtimeUsageMs)
     assertEquals(ms(2026, 12, 4, 2, 30), dec4.lastRecordedActivityAtMs)
     assertEquals("TikTok", dec4.lastRecordedAppLabel)
   }
@@ -76,14 +78,18 @@ class UsageEventsAggregatorTest {
   }
 
   @Test
-  fun tracksOnlyNighttimeActivityForLastRecordedAndClampsCrossMidnightBefore0000() {
+  fun combinesCrossMidnightNightAndReportsActualShutdownTimeBeforeSleepGap() {
     val start = ms(2026, 12, 4, 0, 0)
     val end = ms(2026, 12, 5, 11, 0)
 
     val events = listOf(
-      // Dec 4 daytime-only app would appear if we hadn't restricted to nighttime
-      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 4, 23, 30)),
-      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 5, 0, 18)),
+      // Stayed up across midnight until 01:15 on Dec 5
+      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 4, 23, 31)),
+      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 5, 1, 15)),
+      // Slept 01:15 -> 06:40 (5h25m gap), checked phone briefly in morning before wake time
+      UsageEventRecord("com.coupleconnect.app", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 5, 6, 40)),
+      UsageEventRecord("com.coupleconnect.app", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 5, 7, 0)),
+      // Daytime usage at 10:25 must NOT affect night metrics
       UsageEventRecord("com.coupleconnect.app", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 5, 10, 20)),
       UsageEventRecord("com.coupleconnect.app", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 5, 10, 25))
     )
@@ -96,29 +102,74 @@ class UsageEventsAggregatorTest {
       expectedBedtime = "23:30",
       expectedWakeTime = "07:00",
       metadataProvider = { pkg ->
-        when {
-          pkg.contains("youtube") -> AppMetadata("YouTube", "VIDEO")
-          else -> AppMetadata("Couple Connect", "SOCIAL")
-        }
+        if (pkg.contains("youtube")) AppMetadata("YouTube", "VIDEO")
+        else AppMetadata("Couple Connect", "SOCIAL")
       }
     )
 
     assertEquals(2, result.size)
 
     val dec4 = result[0]
-    assertEquals(30 * 60_000L, dec4.postBedtimeUsageMs)
-    val dec4Zdt = java.time.Instant.ofEpochMilli(dec4.lastRecordedActivityAtMs!!).atZone(zone)
-    assertEquals(2026, dec4Zdt.year)
-    assertEquals(12, dec4Zdt.monthValue)
-    assertEquals(4, dec4Zdt.dayOfMonth)
-    assertEquals(23, dec4Zdt.hour)
-    assertEquals(59, dec4Zdt.minute)
-    assertEquals("YouTube", dec4.lastRecordedAppLabel)
+    assertEquals(0L, dec4.postBedtimeUsageMs)
+    assertNull(dec4.lastRecordedActivityAtMs)
 
     val dec5 = result[1]
-    assertEquals(18 * 60_000L, dec5.postBedtimeUsageMs)
-    // Daytime Couple Connect at 10:25 must NOT overwrite the 00:18 nighttime YouTube timestamp
-    assertEquals(ms(2026, 12, 5, 0, 18), dec5.lastRecordedActivityAtMs)
+    // 23:31->01:15 (104m) + 06:40->07:00 (20m) = 124m
+    assertEquals(124 * 60_000L, dec5.postBedtimeUsageMs)
+    // Shutdown before longest quiet gap is 01:15 YouTube (NOT 00:00 and NOT 06:40)
+    assertEquals(ms(2026, 12, 5, 1, 15), dec5.lastRecordedActivityAtMs)
+    assertEquals("YouTube", dec5.lastRecordedAppLabel)
+  }
+
+  @Test
+  fun treatsOnTimeSleepWithOnlyEarlyMorningCheckAsZeroLateUsage() {
+    val start = ms(2026, 12, 4, 0, 0)
+    val end = ms(2026, 12, 5, 9, 0)
+    val events = listOf(
+      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 4, 22, 0)),
+      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 4, 22, 45)),
+      UsageEventRecord("com.coupleconnect.app", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 5, 6, 45)),
+      UsageEventRecord("com.coupleconnect.app", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 5, 7, 0))
+    )
+
+    val result = UsageEventsAggregator.aggregate(
+      events = events,
+      startUtcMs = start,
+      endUtcMs = end,
+      timezoneId = "Asia/Ho_Chi_Minh",
+      expectedBedtime = "23:30",
+      expectedWakeTime = "07:00",
+      metadataProvider = { AppMetadata("App", "OTHER") }
+    )
+
+    val dec5 = result[1]
+    assertEquals(0L, dec5.postBedtimeUsageMs)
+    assertNull(dec5.lastRecordedActivityAtMs)
+    assertNull(dec5.lastRecordedAppLabel)
+  }
+
+  @Test
+  fun assignsPreMidnightLateUsageToFollowingMorningNightRecord() {
+    val start = ms(2026, 12, 4, 0, 0)
+    val end = ms(2026, 12, 5, 9, 0)
+    val events = listOf(
+      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_RESUMED, ms(2026, 12, 4, 23, 35)),
+      UsageEventRecord("com.google.android.youtube", UsageEventsAggregator.EVENT_ACTIVITY_PAUSED, ms(2026, 12, 4, 23, 55))
+    )
+
+    val result = UsageEventsAggregator.aggregate(
+      events = events,
+      startUtcMs = start,
+      endUtcMs = end,
+      timezoneId = "Asia/Ho_Chi_Minh",
+      expectedBedtime = "23:30",
+      expectedWakeTime = "07:00",
+      metadataProvider = { AppMetadata("YouTube", "VIDEO") }
+    )
+
+    val dec5 = result[1]
+    assertEquals(20 * 60_000L, dec5.postBedtimeUsageMs)
+    assertEquals(ms(2026, 12, 4, 23, 55), dec5.lastRecordedActivityAtMs)
     assertEquals("YouTube", dec5.lastRecordedAppLabel)
   }
 
