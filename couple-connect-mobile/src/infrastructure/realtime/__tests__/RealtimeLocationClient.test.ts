@@ -5,6 +5,7 @@ import {
   parsePartnerBatteryMessage,
   parsePartnerLocationMessage,
   parsePartnerNotificationMessage,
+  parseSyncTelemetryRequestMessage,
   RealtimeLocationClient,
 } from '@/infrastructure/realtime/RealtimeLocationClient';
 
@@ -64,12 +65,14 @@ describe('RealtimeLocationClient', () => {
       const onPartnerLocation = jest.fn();
       const onPartnerNotification = jest.fn();
       const onPartnerBattery = jest.fn();
+      const onSyncTelemetryRequest = jest.fn();
       const onConnectionChange = jest.fn();
 
       const disconnect = client.connect('jwt-token', {
         onPartnerLocation,
         onPartnerNotification,
         onPartnerBattery,
+        onSyncTelemetryRequest,
         onConnectionChange,
       });
       expect(global.WebSocket).toHaveBeenCalledWith(expect.stringContaining('token=jwt-token'));
@@ -128,6 +131,18 @@ describe('RealtimeLocationClient', () => {
         batteryCharging: true,
         updatedAt: '2026-12-05T02:15:00Z',
       });
+
+      const syncRaw = JSON.stringify({
+        type: 'SYNC_TELEMETRY_REQUEST',
+        request: {
+          reason: 'partner_manual_refresh',
+          requestedAt: '2026-12-26T12:00:00Z',
+        },
+      });
+      expect(parseSyncTelemetryRequestMessage(syncRaw)).toBe('partner_manual_refresh');
+      expect(parseSyncTelemetryRequestMessage(JSON.stringify({ type: 'OTHER' }))).toBeNull();
+      createdInstance.onmessage?.({ data: syncRaw });
+      expect(onSyncTelemetryRequest).toHaveBeenCalledWith('partner_manual_refresh');
 
       disconnect();
       expect(closeMock).toHaveBeenCalledTimes(1);

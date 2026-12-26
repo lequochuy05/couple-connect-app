@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -30,6 +30,7 @@ import {
   useCoupleQuery,
   useDashboardQuery,
   useNotificationMutations,
+  useRequestPartnerSyncMutation,
 } from '@/presentation/hooks/useCoupleConnect';
 import { useSessionStore } from '@/presentation/stores/useSessionStore';
 import {
@@ -54,9 +55,19 @@ export function DashboardScreen() {
   const dashboardQuery = useDashboardQuery();
   const { updateAnniversary } = useCoupleMutations();
   const { sendBedtimeNudge, sendWakeUpCall, sendLovePing } = useNotificationMutations();
+  const requestPartnerSync = useRequestPartnerSyncMutation();
+  const followUpRefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [nudgeSentMsg, setNudgeSentMsg] = useState<string | null>(null);
   const [lovePingStatus, setLovePingStatus] = useState<string | null>(null);
   const [anniversaryModalOpen, setAnniversaryModalOpen] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (followUpRefetchTimerRef.current !== null) {
+        clearTimeout(followUpRefetchTimerRef.current);
+      }
+    };
+  }, []);
 
   const data = dashboardQuery.data;
   const startedAtIso = data?.relationshipStartedAt ?? coupleQuery.data?.relationshipStartedAt ?? null;
@@ -74,6 +85,14 @@ export function DashboardScreen() {
           onRefresh={() => {
             coupleQuery.refetch();
             dashboardQuery.refetch();
+            requestPartnerSync.mutate(undefined, { onError: () => {} });
+            if (followUpRefetchTimerRef.current !== null) {
+              clearTimeout(followUpRefetchTimerRef.current);
+            }
+            followUpRefetchTimerRef.current = setTimeout(() => {
+              followUpRefetchTimerRef.current = null;
+              dashboardQuery.refetch();
+            }, 4_000);
           }}
           tintColor={BLUSH_COLORS.primary}
         />

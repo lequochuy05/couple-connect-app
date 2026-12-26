@@ -5,8 +5,6 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.os.BatteryManager
 import com.google.firebase.messaging.FirebaseMessaging
 import expo.modules.kotlin.Promise
@@ -209,7 +207,105 @@ class ScreenTimeModule : Module() {
     AsyncFunction("getAlertServiceTokens") {
       val context = appContext.reactContext
         ?: return@AsyncFunction mapOf("accessToken" to null, "refreshToken" to null)
-      PartnerAlertForegroundService.getStoredTokens(context)
+      NativeSyncAuthStore.getStoredTokensMap(context)
+    }
+
+    AsyncFunction("syncNativeAuthTokens") {
+      apiBaseUrl: String,
+      wsBaseUrl: String,
+      accessToken: String,
+      refreshToken: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      NativeSyncAuthStore.saveAuthTokens(
+        context = context,
+        apiBaseUrl = apiBaseUrl,
+        wsBaseUrl = wsBaseUrl,
+        accessToken = accessToken,
+        refreshToken = refreshToken
+      )
+      NativeBackgroundSyncScheduler.ensurePeriodicSyncScheduled(context)
+    }
+
+    AsyncFunction("updateNativeSyncMetadata") { metadata: Map<String, Any?> ->
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      NativeSyncAuthStore.updateMetadata(
+        context = context,
+        apiBaseUrl = metadata["apiBaseUrl"] as? String,
+        wsBaseUrl = metadata["wsBaseUrl"] as? String,
+        deviceId = metadata["deviceId"] as? String,
+        installationId = metadata["installationId"] as? String,
+        expectedBedtime = metadata["expectedBedtime"] as? String,
+        expectedWakeTime = metadata["expectedWakeTime"] as? String,
+        timezone = metadata["timezone"] as? String,
+        locationSharingEnabled = metadata["locationSharingEnabled"] as? Boolean,
+        screenTimeSharingEnabled = metadata["screenTimeSharingEnabled"] as? Boolean
+      )
+    }
+
+    AsyncFunction("refreshNativeAuthTokens") {
+      failedAccessToken: String?,
+      fallbackRefreshToken: String?,
+      apiBaseUrl: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction mapOf(
+        "status" to "TRANSIENT_ERROR",
+        "accessToken" to null,
+        "refreshToken" to null
+      )
+      when (val outcome = NativeSyncAuthStore.refreshTokensLocked(
+        context = context,
+        failedAccessToken = failedAccessToken,
+        fallbackRefreshToken = fallbackRefreshToken,
+        fallbackApiBaseUrl = apiBaseUrl
+      )) {
+        is NativeSyncAuthStore.RefreshOutcome.Success -> mapOf(
+          "status" to "SUCCESS",
+          "accessToken" to outcome.accessToken,
+          "refreshToken" to outcome.refreshToken
+        )
+
+        is NativeSyncAuthStore.RefreshOutcome.AuthRejected -> {
+          NativeBackgroundSyncScheduler.cancelAll(context)
+          mapOf(
+            "status" to "AUTH_REJECTED",
+            "accessToken" to null,
+            "refreshToken" to null
+          )
+        }
+
+        is NativeSyncAuthStore.RefreshOutcome.TransientFailure -> mapOf(
+          "status" to "TRANSIENT_ERROR",
+          "accessToken" to null,
+          "refreshToken" to null
+        )
+      }
+    }
+
+    AsyncFunction("scheduleBackgroundSync") {
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      if (!NativeSyncAuthStore.hasValidAuth(context)) {
+        return@AsyncFunction false
+      }
+      NativeBackgroundSyncScheduler.ensurePeriodicSyncScheduled(context)
+    }
+
+    AsyncFunction("triggerBackgroundSyncNow") { reason: String? ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      if (!NativeSyncAuthStore.hasValidAuth(context)) {
+        return@AsyncFunction false
+      }
+      NativeBackgroundSyncScheduler.enqueueImmediateSync(
+        context = context,
+        reason = reason?.takeIf { it.isNotBlank() } ?: "js_trigger",
+        force = true
+      )
+    }
+
+    AsyncFunction("clearNativeBackgroundContext") {
+      val context = appContext.reactContext ?: return@AsyncFunction Unit
+      NativeBackgroundSyncScheduler.cancelAll(context)
+      PartnerAlertForegroundService.stop(context)
+      CoupleConnectFirebaseMessagingService.clearAuthContext(context)
+      NativeSyncAuthStore.clearAll(context)
     }
 
     OnDestroy {
@@ -284,26 +380,6 @@ class ScreenTimeModule : Module() {
     }
   }
 
-  private fun resolveAppMetadata(context: Context, packageName: String): AppMetadata {
-    return try {
-      val pm = context.packageManager
-      val appInfo = pm.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
-      val label = pm.getApplicationLabel(appInfo)?.toString()?.take(120) ?: packageName
-      val category = mapAndroidCategory(appInfo.category)
-      AppMetadata(label = label, category = category)
-    } catch (_: Exception) {
-      AppMetadata(label = packageName, category = "OTHER")
-    }
-  }
-
-  private fun mapAndroidCategory(category: Int): String = when (category) {
-    ApplicationInfo.CATEGORY_SOCIAL -> "SOCIAL"
-    ApplicationInfo.CATEGORY_VIDEO -> "VIDEO"
-    ApplicationInfo.CATEGORY_AUDIO -> "AUDIO"
-    ApplicationInfo.CATEGORY_GAME -> "GAME"
-    ApplicationInfo.CATEGORY_PRODUCTIVITY -> "PRODUCTIVITY"
-    ApplicationInfo.CATEGORY_NEWS -> "NEWS"
-    ApplicationInfo.CATEGORY_MAPS -> "MAPS"
-    else -> "OTHER"
-  }
+  private fun resolveAppMetadata(context: Context, packageName: String): AppMetadata =
+    AppLabelResolver.resolveAppMetadata(context, packageName)
 }

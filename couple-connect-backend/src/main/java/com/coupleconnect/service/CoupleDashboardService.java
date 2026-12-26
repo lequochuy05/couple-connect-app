@@ -28,6 +28,7 @@ public class CoupleDashboardService {
     private final ActivityService activityService;
     private final NotificationService notificationService;
     private final DeviceRepository deviceRepository;
+    private final PartnerSyncWakeupService partnerSyncWakeupService;
     private final Clock clock;
 
     public CoupleDashboardService(
@@ -38,6 +39,7 @@ public class CoupleDashboardService {
             ActivityService activityService,
             NotificationService notificationService,
             DeviceRepository deviceRepository,
+            PartnerSyncWakeupService partnerSyncWakeupService,
             Clock clock
     ) {
         this.authorizationService = authorizationService;
@@ -47,6 +49,7 @@ public class CoupleDashboardService {
         this.activityService = activityService;
         this.notificationService = notificationService;
         this.deviceRepository = deviceRepository;
+        this.partnerSyncWakeupService = partnerSyncWakeupService;
         this.clock = clock;
     }
 
@@ -56,6 +59,14 @@ public class CoupleDashboardService {
 
         var pairOpt = authorizationService.findActivePair(userId);
         boolean paired = pairOpt.isPresent();
+
+        if (paired) {
+            try {
+                partnerSyncWakeupService.requestPartnerSyncIfStale(userId, false);
+            } catch (Exception ignored) {
+                // Non-fatal: dashboard read must never fail because of background wake-up
+            }
+        }
 
         Instant selfLastSync = latestDeviceSync(userId);
         Instant partnerLastSync = pairOpt
@@ -81,6 +92,10 @@ public class CoupleDashboardService {
                 partnerBattery,
                 recent
         );
+    }
+
+    public boolean requestPartnerSync(UUID userId) {
+        return partnerSyncWakeupService.requestPartnerSyncIfStale(userId, true);
     }
 
     private Instant latestDeviceSync(UUID userId) {

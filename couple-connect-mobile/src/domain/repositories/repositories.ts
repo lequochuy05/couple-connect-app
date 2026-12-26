@@ -90,6 +90,7 @@ export interface LocationRepository {
     onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
     onCaroUpdate?: (game: CaroGameState) => void,
     onWheelUpdate?: (wheel: DecisionWheelState) => void,
+    onSyncTelemetryRequest?: (reason: string) => void,
   ): Promise<() => void>;
   syncDeviceTelemetry(input?: {
     batteryPercent: number | null;
@@ -120,6 +121,7 @@ export interface ActivityRepository {
 
 export interface DashboardRepository {
   getDashboard(): Promise<CoupleDashboard>;
+  requestPartnerSync(): Promise<{ requested: boolean }>;
 }
 
 export interface NotificationRepository {
@@ -143,6 +145,16 @@ export interface NotificationRepository {
   stopBedtimeAlarm(): Promise<void>;
   startBackgroundAlertListener(): Promise<boolean>;
   stopBackgroundAlertListener(): Promise<void>;
+  clearBackgroundSync(): Promise<void>;
+  syncTokensFromNativeToJs(): Promise<boolean>;
+  syncNativeBackgroundMetadata(input: {
+    deviceId?: string | null;
+    expectedBedtime?: string | null;
+    expectedWakeTime?: string | null;
+    timezone?: string | null;
+    locationSharingEnabled?: boolean | null;
+    screenTimeSharingEnabled?: boolean | null;
+  }): Promise<void>;
   syncPushToken(): Promise<void>;
   clearPushToken(): Promise<void>;
   subscribeFcmNotifications(onNotification: (item: NotificationItem) => void): () => void;

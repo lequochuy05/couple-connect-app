@@ -33,6 +33,8 @@ class FcmPushServiceTest {
                 )
         );
         assertThat(status).isEqualTo(NotificationDeliveryStatus.SKIPPED);
+        assertThat(service.dispatchSilentSyncWakeup(UUID.randomUUID(), "partner_dashboard_view"))
+                .isEqualTo(NotificationDeliveryStatus.SKIPPED);
     }
 
     @Test

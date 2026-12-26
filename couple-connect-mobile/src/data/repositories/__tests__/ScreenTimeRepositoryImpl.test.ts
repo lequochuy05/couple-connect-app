@@ -13,6 +13,9 @@ jest.mock('expo-notifications', () => ({
 }));
 jest.mock('expo-constants', () => ({ default: {} }));
 jest.mock('react-native', () => ({ Platform: { Version: 34 } }));
+jest.mock('@modules/screen-time', () => ({
+  triggerBackgroundSyncNow: jest.fn(async () => true),
+}));
 
 import { ScreenTimeRepositoryImpl } from '@/data/repositories/RepositoriesImpl';
 import { CoupleConnectApiClient } from '@/infrastructure/api/CoupleConnectApiClient';
@@ -73,6 +76,7 @@ describe('ScreenTimeRepositoryImpl', () => {
     const ack = await repo.collectAndSyncDeviceUsage('dev-1');
 
     expect(ack.acceptedCount).toBe(1);
+    expect(mockNative.collectLastDays).toHaveBeenCalledWith(7, expect.any(String), null, null);
     expect(mockSqlite.upsertScreenTimeCache).toHaveBeenCalledTimes(1);
     expect(mockApi.syncScreenTime).toHaveBeenCalledTimes(1);
     expect(mockSqlite.markScreenTimeSynced).toHaveBeenCalledWith(['2026-12-04']);

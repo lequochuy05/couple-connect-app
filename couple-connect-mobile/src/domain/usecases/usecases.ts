@@ -218,6 +218,7 @@ export class LocationUseCases {
     onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
     onCaroUpdate?: (game: CaroGameState) => void,
     onWheelUpdate?: (wheel: DecisionWheelState) => void,
+    onSyncTelemetryRequest?: (reason: string) => void,
   ) {
     return this.locationRepo.connectPartnerRealtime(
       onPartnerLocation,
@@ -226,6 +227,7 @@ export class LocationUseCases {
       onPartnerBattery,
       onCaroUpdate,
       onWheelUpdate,
+      onSyncTelemetryRequest,
     );
   }
 
@@ -319,6 +321,10 @@ export class DashboardUseCases {
   getDashboard() {
     return this.dashboardRepo.getDashboard();
   }
+
+  requestPartnerSync() {
+    return this.dashboardRepo.requestPartnerSync();
+  }
 }
 
 export class NotificationUseCases {
@@ -388,6 +394,18 @@ export class NotificationUseCases {
 
   stopBackgroundAlertListener() {
     return this.notificationRepo.stopBackgroundAlertListener();
+  }
+
+  clearBackgroundSync() {
+    return this.notificationRepo.clearBackgroundSync();
+  }
+
+  syncTokensFromNativeToJs() {
+    return this.notificationRepo.syncTokensFromNativeToJs();
+  }
+
+  syncNativeBackgroundMetadata(input: Parameters<NotificationRepository['syncNativeBackgroundMetadata']>[0]) {
+    return this.notificationRepo.syncNativeBackgroundMetadata(input);
   }
 
   syncPushToken() {

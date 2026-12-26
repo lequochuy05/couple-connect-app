@@ -82,6 +82,24 @@ export interface NativeAlertServiceTokens {
   refreshToken: string | null;
 }
 
+export interface NativeTokenRefreshResult {
+  status: 'SUCCESS' | 'AUTH_REJECTED' | 'TRANSIENT_ERROR';
+  accessToken: string | null;
+  refreshToken: string | null;
+}
+
+export interface NativeSyncMetadataInput {
+  apiBaseUrl?: string | null;
+  wsBaseUrl?: string | null;
+  deviceId?: string | null;
+  installationId?: string | null;
+  expectedBedtime?: string | null;
+  expectedWakeTime?: string | null;
+  timezone?: string | null;
+  locationSharingEnabled?: boolean | null;
+  screenTimeSharingEnabled?: boolean | null;
+}
+
 interface ScreenTimeNativeModuleInterface {
   hasUsageAccessPermission(): Promise<boolean>;
   openUsageAccessSettings(): Promise<void>;
@@ -123,6 +141,21 @@ interface ScreenTimeNativeModuleInterface {
   installDownloadedApk(): Promise<'STARTED' | 'PERMISSION_REQUIRED' | 'FAILED'>;
   getBatteryStatus(): Promise<NativeBatteryStatus>;
   getAlertServiceTokens(): Promise<NativeAlertServiceTokens>;
+  syncNativeAuthTokens(
+    apiBaseUrl: string,
+    wsBaseUrl: string,
+    accessToken: string,
+    refreshToken: string,
+  ): Promise<void>;
+  updateNativeSyncMetadata(metadata: NativeSyncMetadataInput): Promise<void>;
+  refreshNativeAuthTokens(
+    failedAccessToken: string | null,
+    fallbackRefreshToken: string | null,
+    apiBaseUrl: string,
+  ): Promise<NativeTokenRefreshResult>;
+  scheduleBackgroundSync(): Promise<boolean>;
+  triggerBackgroundSyncNow(reason?: string | null): Promise<boolean>;
+  clearNativeBackgroundContext(): Promise<void>;
   addListener?: (
     eventName: 'onFcmPartnerNotification',
     listener: (payload: NativeFcmNotificationPayload) => void,
@@ -336,5 +369,94 @@ export async function playGameSound(effect: GameSoundEffect): Promise<boolean> {
     return await nativeModule.playGameSound(effect);
   } catch {
     return false;
+  }
+}
+
+export async function syncNativeAuthTokens(
+  apiBaseUrl: string,
+  wsBaseUrl: string,
+  accessToken: string,
+  refreshToken: string,
+): Promise<void> {
+  if (!nativeModule || typeof nativeModule.syncNativeAuthTokens !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.syncNativeAuthTokens(apiBaseUrl, wsBaseUrl, accessToken, refreshToken);
+  } catch {
+    // Non-fatal on older binaries
+  }
+}
+
+export async function updateNativeSyncMetadata(input: NativeSyncMetadataInput): Promise<void> {
+  if (!nativeModule || typeof nativeModule.updateNativeSyncMetadata !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.updateNativeSyncMetadata({
+      apiBaseUrl: input.apiBaseUrl ?? null,
+      wsBaseUrl: input.wsBaseUrl ?? null,
+      deviceId: input.deviceId ?? null,
+      installationId: input.installationId ?? null,
+      expectedBedtime: input.expectedBedtime ?? null,
+      expectedWakeTime: input.expectedWakeTime ?? null,
+      timezone: input.timezone ?? null,
+      locationSharingEnabled: input.locationSharingEnabled ?? null,
+      screenTimeSharingEnabled: input.screenTimeSharingEnabled ?? null,
+    });
+  } catch {
+    // Non-fatal on older binaries
+  }
+}
+
+export async function refreshNativeAuthTokens(
+  failedAccessToken: string | null,
+  fallbackRefreshToken: string | null,
+  apiBaseUrl: string,
+): Promise<NativeTokenRefreshResult | null> {
+  if (!nativeModule || typeof nativeModule.refreshNativeAuthTokens !== 'function') {
+    return null;
+  }
+  try {
+    return await nativeModule.refreshNativeAuthTokens(
+      failedAccessToken,
+      fallbackRefreshToken,
+      apiBaseUrl,
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function scheduleBackgroundSync(): Promise<boolean> {
+  if (!nativeModule || typeof nativeModule.scheduleBackgroundSync !== 'function') {
+    return false;
+  }
+  try {
+    return await nativeModule.scheduleBackgroundSync();
+  } catch {
+    return false;
+  }
+}
+
+export async function triggerBackgroundSyncNow(reason?: string): Promise<boolean> {
+  if (!nativeModule || typeof nativeModule.triggerBackgroundSyncNow !== 'function') {
+    return false;
+  }
+  try {
+    return await nativeModule.triggerBackgroundSyncNow(reason ?? null);
+  } catch {
+    return false;
+  }
+}
+
+export async function clearNativeBackgroundContext(): Promise<void> {
+  if (!nativeModule || typeof nativeModule.clearNativeBackgroundContext !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.clearNativeBackgroundContext();
+  } catch {
+    // Non-fatal on older binaries
   }
 }

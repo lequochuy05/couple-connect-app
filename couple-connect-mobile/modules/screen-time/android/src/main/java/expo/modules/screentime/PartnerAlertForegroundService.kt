@@ -47,15 +47,11 @@ class PartnerAlertForegroundService : Service() {
 
     private const val SERVICE_CHANNEL_ID = "partner-alert-listener-v1"
     private const val SERVICE_NOTIFICATION_ID = 94020
+    private const val SYNC_HEARTBEAT_INTERVAL_MS = 15L * 60_000L
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-    private val sharedHttpClient: OkHttpClient by lazy {
-      OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .build()
-    }
+    private val sharedHttpClient: OkHttpClient
+      get() = NativeSyncAuthStore.sharedHttpClient
 
     fun start(
       context: Context,
@@ -68,19 +64,24 @@ class PartnerAlertForegroundService : Service() {
         return false
       }
       val appContext = context.applicationContext
-      appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-        .putString(KEY_API_BASE_URL, apiBaseUrl.trimEnd('/'))
-        .putString(KEY_WS_BASE_URL, wsBaseUrl)
-        .putString(KEY_ACCESS_TOKEN, accessToken)
-        .putString(KEY_REFRESH_TOKEN, refreshToken)
-        .apply()
+      val effectiveRefresh = refreshToken.ifBlank {
+        NativeSyncAuthStore.snapshot(appContext).refreshToken
+      }
+      NativeSyncAuthStore.saveAuthTokens(
+        context = appContext,
+        apiBaseUrl = apiBaseUrl,
+        wsBaseUrl = wsBaseUrl,
+        accessToken = accessToken,
+        refreshToken = effectiveRefresh
+      )
+      NativeBackgroundSyncScheduler.ensurePeriodicSyncScheduled(appContext)
 
       val intent = Intent(appContext, PartnerAlertForegroundService::class.java).apply {
         action = ACTION_START
         putExtra(EXTRA_API_BASE_URL, apiBaseUrl.trimEnd('/'))
         putExtra(EXTRA_WS_BASE_URL, wsBaseUrl)
         putExtra(EXTRA_ACCESS_TOKEN, accessToken)
-        putExtra(EXTRA_REFRESH_TOKEN, refreshToken)
+        putExtra(EXTRA_REFRESH_TOKEN, effectiveRefresh)
       }
 
       return try {
@@ -91,9 +92,25 @@ class PartnerAlertForegroundService : Service() {
       }
     }
 
+    fun startFromStoredCredentials(context: Context): Boolean {
+      val appContext = context.applicationContext
+      val snap = NativeSyncAuthStore.snapshot(appContext)
+      if (snap.sessionInvalidated || snap.wsBaseUrl.isBlank() || snap.accessToken.isBlank()) {
+        return false
+      }
+      return start(
+        context = appContext,
+        apiBaseUrl = snap.apiBaseUrl,
+        wsBaseUrl = snap.wsBaseUrl,
+        accessToken = snap.accessToken,
+        refreshToken = snap.refreshToken
+      )
+    }
+
     fun stop(context: Context) {
       val appContext = context.applicationContext
-      appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+      NativeSyncAuthStore.clearAll(appContext)
+      NativeBackgroundSyncScheduler.cancelAll(appContext)
       try {
         val intent = Intent(appContext, PartnerAlertForegroundService::class.java).apply {
           action = ACTION_STOP
@@ -104,20 +121,16 @@ class PartnerAlertForegroundService : Service() {
       }
     }
 
-    fun getStoredTokens(context: Context): Map<String, String?> {
-      val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      return mapOf(
-        "accessToken" to prefs.getString(KEY_ACCESS_TOKEN, null),
-        "refreshToken" to prefs.getString(KEY_REFRESH_TOKEN, null)
-      )
-    }
+    fun getStoredTokens(context: Context): Map<String, String?> =
+      NativeSyncAuthStore.getStoredTokensMap(context)
 
     fun markNotificationReadAsync(context: Context, notificationId: String) {
       if (notificationId.isBlank()) return
       val appContext = context.applicationContext
-      val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      val apiBaseUrl = prefs.getString(KEY_API_BASE_URL, null)?.trimEnd('/') ?: return
-      val accessToken = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return
+      val snap = NativeSyncAuthStore.snapshot(appContext)
+      val apiBaseUrl = snap.apiBaseUrl.trimEnd('/')
+      val accessToken = snap.accessToken
+      if (apiBaseUrl.isBlank() || accessToken.isBlank()) return
 
       Thread {
         try {
@@ -167,6 +180,7 @@ class PartnerAlertForegroundService : Service() {
   private var consecutiveFailures = 0
   private var pingRunnable: Runnable? = null
   private var reconnectRunnable: Runnable? = null
+  private var syncHeartbeatRunnable: Runnable? = null
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -179,7 +193,8 @@ class PartnerAlertForegroundService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == ACTION_STOP) {
       stoppedByUser = true
-      getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+      NativeSyncAuthStore.clearAll(applicationContext)
+      NativeBackgroundSyncScheduler.cancelAll(applicationContext)
       closeSocketAndTimers()
       stopForegroundCompat()
       stopSelf()
@@ -189,13 +204,13 @@ class PartnerAlertForegroundService : Service() {
     ensureForegroundNotification()
     stoppedByUser = false
 
-    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val nextApi = intent?.getStringExtra(EXTRA_API_BASE_URL) ?: prefs.getString(KEY_API_BASE_URL, "") ?: ""
-    val nextWs = intent?.getStringExtra(EXTRA_WS_BASE_URL) ?: prefs.getString(KEY_WS_BASE_URL, "") ?: ""
-    val nextAccess = intent?.getStringExtra(EXTRA_ACCESS_TOKEN) ?: prefs.getString(KEY_ACCESS_TOKEN, "") ?: ""
-    val nextRefresh = intent?.getStringExtra(EXTRA_REFRESH_TOKEN) ?: prefs.getString(KEY_REFRESH_TOKEN, "") ?: ""
+    val snap = NativeSyncAuthStore.snapshot(applicationContext)
+    val nextApi = intent?.getStringExtra(EXTRA_API_BASE_URL)?.takeIf { it.isNotBlank() } ?: snap.apiBaseUrl
+    val nextWs = intent?.getStringExtra(EXTRA_WS_BASE_URL)?.takeIf { it.isNotBlank() } ?: snap.wsBaseUrl
+    val nextAccess = intent?.getStringExtra(EXTRA_ACCESS_TOKEN)?.takeIf { it.isNotBlank() } ?: snap.accessToken
+    val nextRefresh = intent?.getStringExtra(EXTRA_REFRESH_TOKEN)?.takeIf { it.isNotBlank() } ?: snap.refreshToken
 
-    if (nextWs.isBlank() || nextAccess.isBlank()) {
+    if (snap.sessionInvalidated || nextWs.isBlank() || nextAccess.isBlank()) {
       stopForegroundCompat()
       stopSelf()
       return START_NOT_STICKY
@@ -206,6 +221,9 @@ class PartnerAlertForegroundService : Service() {
     wsBaseUrl = nextWs
     accessToken = nextAccess
     refreshToken = nextRefresh
+
+    NativeBackgroundSyncScheduler.ensurePeriodicSyncScheduled(applicationContext)
+    scheduleSyncHeartbeat()
 
     if (credentialsChanged || activeSocket == null) {
       retryDelayMs = 2_000L
@@ -260,7 +278,7 @@ class PartnerAlertForegroundService : Service() {
     val builder = Notification.Builder(this, SERVICE_CHANNEL_ID)
       .setSmallIcon(smallIconRes)
       .setContentTitle("Couple Connect")
-      .setContentText("Đang lắng nghe nhắc đi ngủ & gọi dậy")
+      .setContentText("Đang đồng bộ nền & lắng nghe thông báo")
       .setOngoing(true)
       .setColor(0xFFDB2777.toInt())
 
@@ -319,7 +337,15 @@ class PartnerAlertForegroundService : Service() {
           retryDelayMs = 2_000L
           consecutiveFailures = 0
           schedulePingLoop(webSocket)
-          runOnIo { catchUpRecentNotificationsSync() }
+          runOnIo {
+            catchUpRecentNotificationsSync()
+            NativeBackgroundSyncEngine.runSync(
+              context = applicationContext,
+              force = false,
+              reason = "fgs_ws_open",
+              locationSource = "BACKGROUND_FGS"
+            )
+          }
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -355,9 +381,23 @@ class PartnerAlertForegroundService : Service() {
     }
     consecutiveFailures += 1
     if (likelyAuthError || consecutiveFailures >= 2) {
+      val failedToken = accessToken
       runOnIo {
-        refreshTokensSync()
-        scheduleReconnect()
+        when (refreshTokensWithStore(failedToken)) {
+          is NativeSyncAuthStore.RefreshOutcome.AuthRejected -> {
+            stoppedByUser = true
+            NativeBackgroundSyncScheduler.cancelAll(applicationContext)
+            mainHandler.post {
+              closeSocketAndTimers()
+              stopForegroundCompat()
+              stopSelf()
+            }
+          }
+          is NativeSyncAuthStore.RefreshOutcome.Success,
+          is NativeSyncAuthStore.RefreshOutcome.TransientFailure -> {
+            scheduleReconnect()
+          }
+        }
       }
     } else {
       scheduleReconnect()
@@ -402,6 +442,40 @@ class PartnerAlertForegroundService : Service() {
     mainHandler.postDelayed(task, delay)
   }
 
+  private fun scheduleSyncHeartbeat() {
+    clearSyncHeartbeatTimer()
+    val task = object : Runnable {
+      override fun run() {
+        if (stoppedByUser) return
+        runOnIo {
+          val outcome = NativeBackgroundSyncEngine.runSync(
+            context = applicationContext,
+            force = false,
+            reason = "fgs_heartbeat",
+            locationSource = "BACKGROUND_FGS"
+          )
+          if (outcome == NativeBackgroundSyncEngine.SyncOutcome.AUTH_REJECTED) {
+            stoppedByUser = true
+            NativeBackgroundSyncScheduler.cancelAll(applicationContext)
+            mainHandler.post {
+              closeSocketAndTimers()
+              stopForegroundCompat()
+              stopSelf()
+            }
+          }
+        }
+        mainHandler.postDelayed(this, SYNC_HEARTBEAT_INTERVAL_MS)
+      }
+    }
+    syncHeartbeatRunnable = task
+    mainHandler.postDelayed(task, SYNC_HEARTBEAT_INTERVAL_MS)
+  }
+
+  private fun clearSyncHeartbeatTimer() {
+    syncHeartbeatRunnable?.let { mainHandler.removeCallbacks(it) }
+    syncHeartbeatRunnable = null
+  }
+
   private fun clearPingTimer() {
     pingRunnable?.let { mainHandler.removeCallbacks(it) }
     pingRunnable = null
@@ -415,6 +489,7 @@ class PartnerAlertForegroundService : Service() {
 
   private fun closeSocketAndTimers() {
     clearTimers()
+    clearSyncHeartbeatTimer()
     activeSocket?.let { socket ->
       activeSocket = null
       try {
@@ -429,14 +504,29 @@ class PartnerAlertForegroundService : Service() {
     if (raw.isBlank() || raw == "PONG") return
     try {
       val root = JSONObject(raw)
-      if (root.optString("type") != "PARTNER_NOTIFICATION") return
-      val notif = root.optJSONObject("notification") ?: return
-      dispatchAlertIfNeeded(
-        id = notif.optString("id", ""),
-        type = notif.optString("type", ""),
-        title = notif.optString("title", ""),
-        body = notif.optString("body", "")
-      )
+      when (root.optString("type")) {
+        "PARTNER_NOTIFICATION" -> {
+          val notif = root.optJSONObject("notification") ?: return
+          dispatchAlertIfNeeded(
+            id = notif.optString("id", ""),
+            type = notif.optString("type", ""),
+            title = notif.optString("title", ""),
+            body = notif.optString("body", "")
+          )
+        }
+        "SYNC_TELEMETRY_REQUEST" -> {
+          val reqObj = root.optJSONObject("request")
+          val reason = reqObj?.optString("reason", "ws_sync_request") ?: "ws_sync_request"
+          runOnIo {
+            NativeBackgroundSyncEngine.runSync(
+              context = applicationContext,
+              force = true,
+              reason = reason,
+              locationSource = "BACKGROUND_FGS"
+            )
+          }
+        }
+      }
     } catch (_: Exception) {
       // Ignore malformed payloads
     }
@@ -496,41 +586,22 @@ class PartnerAlertForegroundService : Service() {
     }
   }
 
-  private fun refreshTokensSync(): Boolean {
-    if (apiBaseUrl.isBlank() || refreshToken.isBlank()) {
-      return false
+  private fun refreshTokensWithStore(failedAccessToken: String?): NativeSyncAuthStore.RefreshOutcome {
+    val outcome = NativeSyncAuthStore.refreshTokensLocked(
+      context = applicationContext,
+      failedAccessToken = failedAccessToken,
+      fallbackRefreshToken = refreshToken,
+      fallbackApiBaseUrl = apiBaseUrl
+    )
+    if (outcome is NativeSyncAuthStore.RefreshOutcome.Success) {
+      accessToken = outcome.accessToken
+      refreshToken = outcome.refreshToken
     }
-    return try {
-      val payload = JSONObject().put("refreshToken", refreshToken).toString()
-      val req = Request.Builder()
-        .url("$apiBaseUrl/api/v1/auth/refresh")
-        .header("ngrok-skip-browser-warning", "1")
-        .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-        .build()
-
-      sharedHttpClient.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) {
-          return false
-        }
-        val bodyStr = resp.body?.string() ?: return false
-        val json = JSONObject(bodyStr)
-        val nextAccess = json.optString("accessToken", "")
-        val nextRefresh = json.optString("refreshToken", "")
-        if (nextAccess.isBlank() || nextRefresh.isBlank()) {
-          return false
-        }
-        accessToken = nextAccess
-        refreshToken = nextRefresh
-        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-          .putString(KEY_ACCESS_TOKEN, nextAccess)
-          .putString(KEY_REFRESH_TOKEN, nextRefresh)
-          .apply()
-        true
-      }
-    } catch (_: Exception) {
-      false
-    }
+    return outcome
   }
+
+  private fun refreshTokensSync(): Boolean =
+    refreshTokensWithStore(accessToken) is NativeSyncAuthStore.RefreshOutcome.Success
 
   private fun catchUpRecentNotificationsSync() {
     if (stoppedByUser || apiBaseUrl.isBlank() || accessToken.isBlank()) {

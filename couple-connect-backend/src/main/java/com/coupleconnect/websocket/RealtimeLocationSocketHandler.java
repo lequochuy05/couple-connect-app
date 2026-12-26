@@ -7,6 +7,7 @@ import com.coupleconnect.dto.response.NotificationResponse;
 import com.coupleconnect.dto.response.PartnerBatteryStatusResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -79,13 +80,28 @@ public class RealtimeLocationSocketHandler extends TextWebSocketHandler {
         pushEvent(recipientUserId, "DECISION_WHEEL_UPDATE", "wheel", wheel);
     }
 
-    private void pushEvent(UUID recipientUserId, String eventType, String payloadKey, Object payloadValue) {
-        if (recipientUserId == null || payloadValue == null) {
-            return;
+    public boolean pushSyncTelemetryRequest(UUID recipientUserId, String reason) {
+        if (recipientUserId == null) {
+            return false;
         }
         Set<WebSocketSession> userSessions = sessionsByUser.get(recipientUserId);
         if (userSessions == null || userSessions.isEmpty()) {
-            return;
+            return false;
+        }
+        String safeReason = (reason != null && !reason.isBlank()) ? reason.trim() : "partner_refresh";
+        return pushEvent(recipientUserId, "SYNC_TELEMETRY_REQUEST", "request", Map.of(
+                "reason", safeReason,
+                "requestedAt", Instant.now().toString()
+        ));
+    }
+
+    private boolean pushEvent(UUID recipientUserId, String eventType, String payloadKey, Object payloadValue) {
+        if (recipientUserId == null || payloadValue == null) {
+            return false;
+        }
+        Set<WebSocketSession> userSessions = sessionsByUser.get(recipientUserId);
+        if (userSessions == null || userSessions.isEmpty()) {
+            return false;
         }
 
         String jsonPayload;
@@ -96,29 +112,35 @@ public class RealtimeLocationSocketHandler extends TextWebSocketHandler {
             ));
         } catch (Exception ex) {
             log.warn("Failed to serialize realtime event type={}", eventType, ex);
-            return;
+            return false;
         }
 
+        boolean sentAny = false;
         for (WebSocketSession session : userSessions) {
             if (!session.isOpen()) {
                 userSessions.remove(session);
                 continue;
             }
-            sendSafely(session, jsonPayload);
+            if (sendSafely(session, jsonPayload)) {
+                sentAny = true;
+            }
         }
+        return sentAny;
     }
 
-    private void sendSafely(WebSocketSession session, String text) {
+    private boolean sendSafely(WebSocketSession session, String text) {
         synchronized (session) {
             if (!session.isOpen()) {
                 removeSession(session);
-                return;
+                return false;
             }
             try {
                 session.sendMessage(new TextMessage(text));
+                return true;
             } catch (IOException ex) {
                 log.debug("Closing stale WebSocket session {}", session.getId(), ex);
                 removeSession(session);
+                return false;
             }
         }
     }

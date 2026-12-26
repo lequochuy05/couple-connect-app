@@ -65,9 +65,12 @@ class RealtimeLocationSocketHandlerTest {
                 true,
                 Instant.parse("2026-12-04T11:33:00Z")
         ));
+        boolean syncSent = handler.pushSyncTelemetryRequest(partnerId, "partner_manual_refresh");
+        assertThat(syncSent).isTrue();
+        assertThat(handler.pushSyncTelemetryRequest(UUID.randomUUID(), "partner_manual_refresh")).isFalse();
 
         ArgumentCaptor<TextMessage> captor = ArgumentCaptor.forClass(TextMessage.class);
-        verify(session, org.mockito.Mockito.times(5)).sendMessage(captor.capture());
+        verify(session, org.mockito.Mockito.times(6)).sendMessage(captor.capture());
 
         assertThat(captor.getAllValues().get(0).getPayload()).isEqualTo("PONG");
         String locJson = captor.getAllValues().get(1).getPayload();
@@ -89,5 +92,9 @@ class RealtimeLocationSocketHandlerTest {
         assertThat(batteryJson).contains("PARTNER_BATTERY_UPDATE");
         assertThat(batteryJson).contains("85");
         assertThat(batteryJson).contains("true");
+
+        String syncJson = captor.getAllValues().get(5).getPayload();
+        assertThat(syncJson).contains("SYNC_TELEMETRY_REQUEST");
+        assertThat(syncJson).contains("partner_manual_refresh");
     }
 }

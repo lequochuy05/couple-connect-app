@@ -52,7 +52,7 @@ export function useAuthBootstrap() {
     const container = getAppContainer();
     container.httpClient.setSessionExpiredHandler(async () => {
       await container.tokenStorage.clearTokens();
-      await container.notificationUseCases.stopBackgroundAlertListener().catch(() => {});
+      await container.notificationUseCases.clearBackgroundSync().catch(() => {});
       await container.notificationUseCases.clearPushToken().catch(() => {});
       clearSession();
       queryClient.clear();
@@ -252,7 +252,7 @@ export function useAuthMutations() {
   const logoutMutation = useMutation({
     mutationFn: () => container.authUseCases.logout(),
     onSuccess: () => {
-      container.notificationUseCases.stopBackgroundAlertListener().catch(() => {});
+      container.notificationUseCases.clearBackgroundSync().catch(() => {});
       clearSession();
       queryClient.clear();
     },
@@ -287,6 +287,12 @@ export function useDashboardQuery() {
     queryFn: () => getAppContainer().dashboardUseCases.getDashboard(),
     enabled: isAuthenticated,
     refetchInterval: 60_000,
+  });
+}
+
+export function useRequestPartnerSyncMutation() {
+  return useMutation({
+    mutationFn: () => getAppContainer().dashboardUseCases.requestPartnerSync(),
   });
 }
 
@@ -571,6 +577,28 @@ export function useRealtimeBridge() {
             if (cancelled) return;
             queryClient.setQueryData<DecisionWheelState>(queryKeys.decisionWheel, wheel);
           },
+          () => {
+            if (cancelled) return;
+            const currentDeviceId = useSessionStore.getState().deviceId;
+            container.locationUseCases.syncDeviceTelemetry().catch(() => {});
+            if (currentDeviceId) {
+              container.locationUseCases.captureAndSync(currentDeviceId).catch(() => {});
+              container.activityUseCases
+                .getSleepSchedule()
+                .catch(() => null)
+                .then((schedule) =>
+                  container.screenTimeUseCases.collectAndSync(currentDeviceId, schedule),
+                )
+                .then(() => {
+                  if (!cancelled) {
+                    queryClient.invalidateQueries({ queryKey: ['screenTime'] });
+                    queryClient.invalidateQueries({ queryKey: ['activity'] });
+                    queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+                  }
+                })
+                .catch(() => {});
+            }
+          },
         );
         if (cancelled) {
           stop();
@@ -632,6 +660,62 @@ export function useRealtimeBridge() {
 export function usePartnerRealtimeLocation(enabled = true) {
   const isRealtimeConnected = useRealtimeStore((s) => s.isRealtimeConnected);
   return { isRealtimeConnected: enabled && isRealtimeConnected };
+}
+
+export function useNativeBackgroundSyncBridge() {
+  const { isHydrated, isAuthenticated, deviceId } = useSessionStore();
+  const privacyQuery = usePrivacySettingsQuery();
+  const sleepScheduleQuery = useSleepScheduleQuery();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated) {
+      return;
+    }
+    const container = getAppContainer();
+    const resolvedDeviceId = privacyQuery.data?.deviceId ?? deviceId ?? null;
+    container.notificationUseCases
+      .syncNativeBackgroundMetadata({
+        deviceId: resolvedDeviceId,
+        expectedBedtime: sleepScheduleQuery.data?.expectedBedtime ?? null,
+        expectedWakeTime: sleepScheduleQuery.data?.expectedWakeTime ?? null,
+        timezone: sleepScheduleQuery.data?.timezone ?? null,
+        locationSharingEnabled: privacyQuery.data?.locationSharingEnabled ?? null,
+        screenTimeSharingEnabled: privacyQuery.data?.screenTimeSharingEnabled ?? null,
+      })
+      .catch(() => {});
+  }, [
+    deviceId,
+    isAuthenticated,
+    isHydrated,
+    privacyQuery.data?.deviceId,
+    privacyQuery.data?.locationSharingEnabled,
+    privacyQuery.data?.screenTimeSharingEnabled,
+    sleepScheduleQuery.data?.expectedBedtime,
+    sleepScheduleQuery.data?.expectedWakeTime,
+    sleepScheduleQuery.data?.timezone,
+  ]);
+
+  useEffect(() => {
+    if (!isHydrated || !isAuthenticated) {
+      return;
+    }
+    const container = getAppContainer();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        container.notificationUseCases
+          .syncTokensFromNativeToJs()
+          .then((updated) => {
+            if (updated) {
+              queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+              queryClient.invalidateQueries({ queryKey: queryKeys.latestLocations });
+            }
+          })
+          .catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, [isAuthenticated, isHydrated, queryClient]);
 }
 
 export function useBackgroundLocationSync() {
@@ -940,7 +1024,7 @@ export function usePrivacyMutations() {
   const deleteAccount = useMutation({
     mutationFn: (currentPassword: string) => container.privacyUseCases.deleteAccount(currentPassword),
     onSuccess: () => {
-      container.notificationUseCases.stopBackgroundAlertListener().catch(() => {});
+      container.notificationUseCases.clearBackgroundSync().catch(() => {});
       clearSession();
       queryClient.clear();
     },

@@ -42,6 +42,11 @@ jest.mock('@modules/screen-time', () => ({
   syncNativeFcmAuthContext: jest.fn(),
   clearNativeFcmAuthContext: jest.fn(),
   subscribeFcmPartnerNotifications: jest.fn(),
+  clearNativeBackgroundContext: jest.fn(),
+  getAlertServiceTokens: jest.fn(),
+  scheduleBackgroundSync: jest.fn(),
+  syncNativeAuthTokens: jest.fn(),
+  updateNativeSyncMetadata: jest.fn(),
 }));
 
 import * as Notifications from 'expo-notifications';

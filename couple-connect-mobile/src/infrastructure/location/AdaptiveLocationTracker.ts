@@ -1,5 +1,6 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { triggerBackgroundSyncNow } from '@modules/screen-time';
 
 export const BACKGROUND_LOCATION_TASK = 'couple-connect-background-location';
 export const GEOFENCE_TASK = 'couple-connect-geofence-task';
@@ -60,7 +61,12 @@ export function setGeofenceWakeListener(listener: GeofenceWakeListener | null): 
 
 if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK)) {
   TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
-    if (error || !data || !registeredListener) {
+    if (error || !data) {
+      return;
+    }
+    if (!registeredListener) {
+      // Headless wake when OS killed React UI: delegate to native WorkManager sync engine
+      await triggerBackgroundSyncNow('headless_location_wake').catch(() => {});
       return;
     }
     const payload = data as { locations?: Location.LocationObject[] };
@@ -83,7 +89,7 @@ if (!TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK)) {
 
 if (!TaskManager.isTaskDefined(GEOFENCE_TASK)) {
   TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }) => {
-    if (error || !data || !registeredGeofenceListener) {
+    if (error || !data) {
       return;
     }
     const payload = data as { eventType?: Location.GeofencingEventType };
@@ -91,6 +97,10 @@ if (!TaskManager.isTaskDefined(GEOFENCE_TASK)) {
       payload.eventType === Location.GeofencingEventType.Enter ||
       payload.eventType === Location.GeofencingEventType.Exit
     ) {
+      if (!registeredGeofenceListener) {
+        await triggerBackgroundSyncNow('headless_geofence_wake').catch(() => {});
+        return;
+      }
       await registeredGeofenceListener().catch(() => {});
     }
   });

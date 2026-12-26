@@ -56,6 +56,7 @@ import { calculateDistanceMeters } from '@/shared/utils/geo';
 const META_DEVICE_ID = 'active_device_id';
 const META_LOCATION_ONBOARDING_PROMPTED = 'location_prompt_asked_v1';
 const META_UI_FONT_SCALE_PERCENT = 'ui_font_scale_percent_v1';
+const META_CACHED_USER_PROFILE = 'cached_user_profile_v1';
 
 function createUuidV4Fallback(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -77,7 +78,45 @@ export class AuthRepositoryImpl implements AuthRepository {
     private readonly notificationPerm?: NotificationPermissionAdapter,
   ) {}
 
+  private async cacheUserProfile(user: UserProfile): Promise<void> {
+    await this.sqlite.setMeta(META_CACHED_USER_PROFILE, JSON.stringify(user)).catch(() => {});
+  }
+
+  private async getCachedUserProfile(): Promise<UserProfile | null> {
+    const raw = await this.sqlite.getMeta(META_CACHED_USER_PROFILE).catch(() => null);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as UserProfile;
+    } catch {
+      return null;
+    }
+  }
+
+  private async syncTokensToNativeIfAvailable(
+    accessToken: string,
+    refreshToken: string,
+  ): Promise<void> {
+    if (!this.notificationPerm) return;
+    const env = getAppEnvironment();
+    await this.notificationPerm
+      .syncNativeAuth(env.apiBaseUrl, env.wsBaseUrl, accessToken, refreshToken)
+      .catch(() => {});
+  }
+
   async restoreSession(): Promise<{ user: UserProfile; deviceId: string | null } | null> {
+    if (this.notificationPerm) {
+      const nativeTokens = await this.notificationPerm.getNativeTokens().catch(() => null);
+      if (nativeTokens?.accessToken && nativeTokens?.refreshToken) {
+        const currentRefresh = await this.tokenStorage.getRefreshToken().catch(() => null);
+        if (nativeTokens.refreshToken !== currentRefresh) {
+          await this.tokenStorage.saveTokens({
+            accessToken: nativeTokens.accessToken,
+            refreshToken: nativeTokens.refreshToken,
+          });
+        }
+      }
+    }
+
     const accessToken = await this.tokenStorage.getAccessToken();
     const refreshToken = await this.tokenStorage.getRefreshToken();
     if (!accessToken && !refreshToken) {
@@ -85,16 +124,35 @@ export class AuthRepositoryImpl implements AuthRepository {
     }
     try {
       const user = await this.api.getProfile();
+      await this.cacheUserProfile(user);
       let deviceId = await this.sqlite.getMeta(META_DEVICE_ID);
       if (!deviceId) {
         const dev = await this.registerCurrentDevice();
         deviceId = dev.id;
       }
+      const [latestAccess, latestRefresh] = await Promise.all([
+        this.tokenStorage.getAccessToken().catch(() => null),
+        this.tokenStorage.getRefreshToken().catch(() => null),
+      ]);
+      if (latestAccess && latestRefresh) {
+        await this.syncTokensToNativeIfAvailable(latestAccess, latestRefresh);
+      }
       return { user, deviceId };
     } catch (error) {
       if (error instanceof AppError && error.code === 'UNAUTHORIZED') {
-        await this.tokenStorage.clearTokens();
-        return null;
+        const remainingRefresh = await this.tokenStorage.getRefreshToken().catch(() => null);
+        if (!remainingRefresh) {
+          await this.notificationPerm?.clearBackgroundSync().catch(() => {});
+          await this.sqlite.setMeta(META_CACHED_USER_PROFILE, '').catch(() => {});
+          return null;
+        }
+        // Transient refresh failure kept tokens intact: fall back to cached session if available
+      }
+      const cachedUser = await this.getCachedUserProfile();
+      const stillHasRefresh = await this.tokenStorage.getRefreshToken().catch(() => null);
+      if (cachedUser && stillHasRefresh) {
+        const deviceId = await this.sqlite.getMeta(META_DEVICE_ID).catch(() => null);
+        return { user: cachedUser, deviceId };
       }
       throw error;
     }
@@ -111,6 +169,8 @@ export class AuthRepositoryImpl implements AuthRepository {
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
     });
+    await this.cacheUserProfile(session.user);
+    await this.syncTokensToNativeIfAvailable(session.accessToken, session.refreshToken);
     return session;
   }
 
@@ -124,6 +184,8 @@ export class AuthRepositoryImpl implements AuthRepository {
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
     });
+    await this.cacheUserProfile(session.user);
+    await this.syncTokensToNativeIfAvailable(session.accessToken, session.refreshToken);
     return session;
   }
 
@@ -134,6 +196,7 @@ export class AuthRepositoryImpl implements AuthRepository {
       if (descriptor) {
         await this.api.clearDeviceFcmToken(descriptor.installationId).catch(() => {});
       }
+      await this.notificationPerm?.clearBackgroundSync().catch(() => {});
       await this.notificationPerm?.clearFcmAuthContext().catch(() => {});
       if (refreshToken) {
         await this.api.logout(refreshToken);
@@ -148,8 +211,10 @@ export class AuthRepositoryImpl implements AuthRepository {
     return this.api.getProfile();
   }
 
-  updateProfile(input: { displayName: string; timezone: string; avatarKey?: string | null }) {
-    return this.api.updateProfile(input);
+  async updateProfile(input: { displayName: string; timezone: string; avatarKey?: string | null }) {
+    const user = await this.api.updateProfile(input);
+    await this.cacheUserProfile(user);
+    return user;
   }
 
   changePassword(input: { currentPassword: string; newPassword: string }) {
@@ -168,14 +233,30 @@ export class AuthRepositoryImpl implements AuthRepository {
       appVersion: descriptor.appVersion,
       fcmToken,
     });
-    const accessToken = await this.tokenStorage.getAccessToken();
+    const env = getAppEnvironment();
+    const [accessToken, refreshToken] = await Promise.all([
+      this.tokenStorage.getAccessToken().catch(() => null),
+      this.tokenStorage.getRefreshToken().catch(() => null),
+    ]);
     if (accessToken) {
       await this.notificationPerm?.syncFcmAuthContext(
-        getAppEnvironment().apiBaseUrl,
+        env.apiBaseUrl,
         accessToken,
         descriptor.installationId,
       );
+      if (refreshToken) {
+        await this.syncTokensToNativeIfAvailable(accessToken, refreshToken);
+      }
     }
+    await this.notificationPerm
+      ?.syncBackgroundMetadata({
+        apiBaseUrl: env.apiBaseUrl,
+        wsBaseUrl: env.wsBaseUrl,
+        deviceId: device.id,
+        installationId: descriptor.installationId,
+        timezone: descriptor.timezone,
+      })
+      .catch(() => {});
     await this.sqlite.setMeta(META_DEVICE_ID, device.id);
     return device;
   }
@@ -244,6 +325,8 @@ export class PrivacyRepositoryImpl implements PrivacyRepository {
 
   async deleteAccount(currentPassword: string): Promise<void> {
     await this.api.deleteAccount(currentPassword);
+    await this.notificationPerm.clearBackgroundSync().catch(() => {});
+    await this.notificationPerm.clearFcmAuthContext().catch(() => {});
     await this.tokenStorage.clearTokens();
     await this.sqlite.clearAllData();
   }
@@ -438,6 +521,7 @@ export class LocationRepositoryImpl implements LocationRepository {
     onPartnerBattery?: (battery: PartnerBatteryStatus) => void,
     onCaroUpdate?: (game: CaroGameState) => void,
     onWheelUpdate?: (wheel: DecisionWheelState) => void,
+    onSyncTelemetryRequest?: (reason: string) => void,
   ): Promise<() => void> {
     if (!this.tokenStorage || !this.realtimeClient) {
       return () => {};
@@ -454,6 +538,7 @@ export class LocationRepositoryImpl implements LocationRepository {
       onPartnerBattery,
       onCaroUpdate,
       onWheelUpdate,
+      onSyncTelemetryRequest,
       onConnectionChange: onStatusChange,
       onAuthRefreshNeeded: this.refreshAccessToken,
     });
@@ -608,7 +693,7 @@ export class ScreenTimeRepositoryImpl implements ScreenTimeRepository {
 
     const tz = schedule?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Ho_Chi_Minh';
     const reports = await this.screenTimeNative.collectLastDays(
-      3,
+      7,
       tz,
       schedule?.expectedBedtime ?? null,
       schedule?.expectedWakeTime ?? null,
@@ -698,6 +783,10 @@ export class DashboardRepositoryImpl implements DashboardRepository {
   getDashboard() {
     return this.api.getDashboard();
   }
+
+  requestPartnerSync() {
+    return this.api.requestPartnerSync();
+  }
 }
 
 export class NotificationRepositoryImpl implements NotificationRepository {
@@ -773,12 +862,16 @@ export class NotificationRepositoryImpl implements NotificationRepository {
     if (!this.notificationPerm || !this.tokenStorage) {
       return false;
     }
+    await this.syncTokensFromNativeToJs().catch(() => false);
     const accessToken = await this.tokenStorage.getAccessToken();
     const refreshToken = await this.tokenStorage.getRefreshToken();
     if (!accessToken || !refreshToken) {
       return false;
     }
     const env = getAppEnvironment();
+    await this.notificationPerm
+      .syncNativeAuth(env.apiBaseUrl, env.wsBaseUrl, accessToken, refreshToken)
+      .catch(() => {});
     return this.notificationPerm.startBackgroundAlertListener(
       env.apiBaseUrl,
       env.wsBaseUrl,
@@ -789,6 +882,57 @@ export class NotificationRepositoryImpl implements NotificationRepository {
 
   async stopBackgroundAlertListener() {
     await this.notificationPerm?.stopBackgroundAlertListener();
+  }
+
+  async clearBackgroundSync() {
+    await this.notificationPerm?.clearBackgroundSync();
+  }
+
+  async syncTokensFromNativeToJs(): Promise<boolean> {
+    if (!this.notificationPerm || !this.tokenStorage) {
+      return false;
+    }
+    const nativeTokens = await this.notificationPerm.getNativeTokens().catch(() => null);
+    if (!nativeTokens?.accessToken || !nativeTokens?.refreshToken) {
+      return false;
+    }
+    const currentRefresh = await this.tokenStorage.getRefreshToken().catch(() => null);
+    if (nativeTokens.refreshToken !== currentRefresh) {
+      await this.tokenStorage.saveTokens({
+        accessToken: nativeTokens.accessToken,
+        refreshToken: nativeTokens.refreshToken,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async syncNativeBackgroundMetadata(input: {
+    deviceId?: string | null;
+    expectedBedtime?: string | null;
+    expectedWakeTime?: string | null;
+    timezone?: string | null;
+    locationSharingEnabled?: boolean | null;
+    screenTimeSharingEnabled?: boolean | null;
+  }): Promise<void> {
+    if (!this.notificationPerm) {
+      return;
+    }
+    const descriptor = this.deviceInfo
+      ? await this.deviceInfo.getDeviceDescriptor().catch(() => null)
+      : null;
+    const env = getAppEnvironment();
+    await this.notificationPerm.syncBackgroundMetadata({
+      apiBaseUrl: env.apiBaseUrl,
+      wsBaseUrl: env.wsBaseUrl,
+      deviceId: input.deviceId ?? null,
+      installationId: descriptor?.installationId ?? null,
+      expectedBedtime: input.expectedBedtime ?? null,
+      expectedWakeTime: input.expectedWakeTime ?? null,
+      timezone: input.timezone ?? descriptor?.timezone ?? null,
+      locationSharingEnabled: input.locationSharingEnabled ?? null,
+      screenTimeSharingEnabled: input.screenTimeSharingEnabled ?? null,
+    });
   }
 
   async syncPushToken() {

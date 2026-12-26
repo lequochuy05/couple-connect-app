@@ -71,9 +71,15 @@ class CoupleConnectFirebaseMessagingService : FirebaseMessagingService() {
     private fun pushTokenToBackendAsync(context: Context, token: String) {
       if (token.isBlank()) return
       val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      val apiBaseUrl = prefs.getString(KEY_API_BASE_URL, null)?.trimEnd('/') ?: return
-      val accessToken = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return
-      val installationId = prefs.getString(KEY_INSTALLATION_ID, null) ?: return
+      val snap = NativeSyncAuthStore.snapshot(context)
+      val apiBaseUrl = (prefs.getString(KEY_API_BASE_URL, null) ?: snap.apiBaseUrl).trimEnd('/')
+      val accessToken = prefs.getString(KEY_ACCESS_TOKEN, null)?.takeIf { it.isNotBlank() }
+        ?: snap.accessToken.takeIf { it.isNotBlank() }
+        ?: return
+      val installationId = prefs.getString(KEY_INSTALLATION_ID, null)?.takeIf { it.isNotBlank() }
+        ?: snap.installationId?.takeIf { it.isNotBlank() }
+        ?: return
+      if (apiBaseUrl.isBlank()) return
 
       Thread {
         try {
@@ -104,8 +110,30 @@ class CoupleConnectFirebaseMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     super.onMessageReceived(remoteMessage)
     val data = remoteMessage.data
-    val notifId = data["notificationId"] ?: remoteMessage.messageId
     val type = data["type"] ?: "GENERAL"
+
+    if (type == "SYNC_TELEMETRY_NOW") {
+      val reason = data["reason"] ?: "fcm_wakeup"
+      NativeBackgroundSyncScheduler.ensurePeriodicSyncScheduled(applicationContext)
+      val outcome = NativeBackgroundSyncEngine.runSync(
+        context = applicationContext,
+        force = true,
+        reason = reason,
+        locationSource = "WORKMANAGER"
+      )
+      if (outcome == NativeBackgroundSyncEngine.SyncOutcome.TRANSIENT_FAILURE) {
+        NativeBackgroundSyncScheduler.enqueueImmediateSync(
+          context = applicationContext,
+          reason = "fcm_retry",
+          force = true
+        )
+      } else if (outcome == NativeBackgroundSyncEngine.SyncOutcome.AUTH_REJECTED) {
+        NativeBackgroundSyncScheduler.cancelAll(applicationContext)
+      }
+      return
+    }
+
+    val notifId = data["notificationId"] ?: remoteMessage.messageId
     val title = (data["title"] ?: remoteMessage.notification?.title ?: "").trim()
     val body = (data["body"] ?: remoteMessage.notification?.body ?: "").trim()
     val createdAt = data["createdAt"] ?: ""

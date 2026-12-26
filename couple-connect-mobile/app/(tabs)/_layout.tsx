@@ -10,6 +10,7 @@ import {
   useBackgroundLocationSync,
   useFirstLaunchLocationPrompt,
   useGeofenceOsSync,
+  useNativeBackgroundSyncBridge,
   useRealtimeBridge,
 } from '@/presentation/hooks/useCoupleConnect';
 import { useSessionStore } from '@/presentation/stores/useSessionStore';
@@ -18,6 +19,7 @@ export default function TabsLayout() {
   const { isHydrated, isAuthenticated } = useSessionStore();
   const insets = useSafeAreaInsets();
   useFirstLaunchLocationPrompt();
+  useNativeBackgroundSyncBridge();
   useBackgroundLocationSync();
   useGeofenceOsSync();
   useAutoScreenTimeSync();

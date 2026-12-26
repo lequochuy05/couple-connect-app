@@ -33,6 +33,10 @@ interface PartnerLocationEvent {
   };
   game?: CaroGameState;
   wheel?: DecisionWheelState;
+  request?: {
+    reason?: string;
+    requestedAt?: string;
+  };
 }
 
 export interface RealtimeLocationCallbacks {
@@ -41,6 +45,7 @@ export interface RealtimeLocationCallbacks {
   onPartnerBattery?: (battery: PartnerBatteryStatus) => void;
   onCaroUpdate?: (game: CaroGameState) => void;
   onWheelUpdate?: (wheel: DecisionWheelState) => void;
+  onSyncTelemetryRequest?: (reason: string) => void;
   onConnectionChange?: (connected: boolean) => void;
   onAuthRefreshNeeded?: () => Promise<string | null>;
 }
@@ -115,6 +120,14 @@ function toDecisionWheelState(parsed: PartnerLocationEvent): DecisionWheelState 
   return parsed.wheel;
 }
 
+function toSyncTelemetryReason(parsed: PartnerLocationEvent): string | null {
+  if (parsed.type !== 'SYNC_TELEMETRY_REQUEST') {
+    return null;
+  }
+  const reason = parsed.request?.reason?.trim();
+  return reason || 'partner_refresh';
+}
+
 function parseJsonEvent(raw: string): PartnerLocationEvent | null {
   if (!raw || raw === 'PONG') {
     return null;
@@ -149,6 +162,11 @@ export function parseCaroGameMessage(raw: string): CaroGameState | null {
 export function parseDecisionWheelMessage(raw: string): DecisionWheelState | null {
   const parsed = parseJsonEvent(raw);
   return parsed ? toDecisionWheelState(parsed) : null;
+}
+
+export function parseSyncTelemetryRequestMessage(raw: string): string | null {
+  const parsed = parseJsonEvent(raw);
+  return parsed ? toSyncTelemetryReason(parsed) : null;
 }
 
 export class RealtimeLocationClient {
@@ -236,6 +254,11 @@ export class RealtimeLocationClient {
           case 'DECISION_WHEEL_UPDATE': {
             const wheel = toDecisionWheelState(parsed);
             if (wheel) callbacks.onWheelUpdate?.(wheel);
+            break;
+          }
+          case 'SYNC_TELEMETRY_REQUEST': {
+            const reason = toSyncTelemetryReason(parsed);
+            if (reason) callbacks.onSyncTelemetryRequest?.(reason);
             break;
           }
           default:

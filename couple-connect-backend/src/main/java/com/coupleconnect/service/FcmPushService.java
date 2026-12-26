@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -132,6 +133,68 @@ public class FcmPushService {
             } catch (FirebaseMessagingException ex) {
                 MessagingErrorCode errCode = ex.getMessagingErrorCode();
                 log.warn("FCM delivery failed tokenPrefix={} errorCode={}",
+                        token.substring(0, Math.min(12, token.length())), errCode);
+                if (errCode == MessagingErrorCode.UNREGISTERED || errCode == MessagingErrorCode.SENDER_ID_MISMATCH) {
+                    invalidTokens.add(token);
+                }
+            }
+        }
+
+        if (!invalidTokens.isEmpty()) {
+            for (DeviceEntity device : devices) {
+                if (device.getFcmToken() != null && invalidTokens.contains(device.getFcmToken().trim())) {
+                    device.setFcmToken(null);
+                    deviceRepository.save(device);
+                }
+            }
+        }
+
+        return successCount > 0 ? NotificationDeliveryStatus.SENT : NotificationDeliveryStatus.FAILED;
+    }
+
+    public NotificationDeliveryStatus dispatchSilentSyncWakeup(
+            UUID recipientUserId,
+            String reason
+    ) {
+        FirebaseMessaging messaging = this.firebaseMessaging;
+        if (!fcmEnabled || messaging == null || recipientUserId == null) {
+            return NotificationDeliveryStatus.SKIPPED;
+        }
+
+        List<DeviceEntity> devices = deviceRepository.findByUserIdAndActiveTrueOrderByLastSyncAtDesc(recipientUserId);
+        Set<String> tokens = new LinkedHashSet<>();
+        for (DeviceEntity device : devices) {
+            if (device.getFcmToken() != null && !device.getFcmToken().isBlank()) {
+                tokens.add(device.getFcmToken().trim());
+            }
+        }
+        if (tokens.isEmpty()) {
+            return NotificationDeliveryStatus.SKIPPED;
+        }
+
+        String safeReason = (reason != null && !reason.isBlank()) ? reason.trim() : "partner_refresh";
+        String requestedAt = Instant.now().toString();
+        int successCount = 0;
+        Set<String> invalidTokens = new LinkedHashSet<>();
+
+        for (String token : tokens) {
+            Message message = Message.builder()
+                    .setToken(token)
+                    .setAndroidConfig(AndroidConfig.builder()
+                            .setPriority(AndroidConfig.Priority.HIGH)
+                            .setTtl(TimeUnit.MINUTES.toMillis(5))
+                            .build())
+                    .putData("type", "SYNC_TELEMETRY_NOW")
+                    .putData("reason", safeReason)
+                    .putData("requestedAt", requestedAt)
+                    .build();
+
+            try {
+                messaging.send(message);
+                successCount++;
+            } catch (FirebaseMessagingException ex) {
+                MessagingErrorCode errCode = ex.getMessagingErrorCode();
+                log.warn("FCM silent sync wakeup failed tokenPrefix={} errorCode={}",
                         token.substring(0, Math.min(12, token.length())), errCode);
                 if (errCode == MessagingErrorCode.UNREGISTERED || errCode == MessagingErrorCode.SENDER_ID_MISMATCH) {
                     invalidTokens.add(token);

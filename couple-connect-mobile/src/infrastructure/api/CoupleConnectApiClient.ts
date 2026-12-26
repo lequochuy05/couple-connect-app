@@ -281,6 +281,13 @@ export class CoupleConnectApiClient {
     return data;
   }
 
+  async requestPartnerSync(): Promise<{ requested: boolean }> {
+    const { data } = await this.http.post<{ requested: boolean }>(
+      '/api/v1/dashboard/request-partner-sync',
+    );
+    return data;
+  }
+
   async listNotifications(page = 0, size = 20): Promise<NotificationPage> {
     const { data } = await this.http.get<NotificationPage>('/api/v1/notifications', {
       params: { page, size },

@@ -2,16 +2,21 @@ import * as Notifications from 'expo-notifications';
 import { AppState, Platform, Vibration } from 'react-native';
 import {
   AlarmSoundKey,
+  clearNativeBackgroundContext,
   clearNativeFcmAuthContext,
+  getAlertServiceTokens,
   getNativeFcmToken,
   markNotificationSeen,
   postInsistentBedtimeNotification,
+  scheduleBackgroundSync,
   startBedtimeAlarm,
   startPartnerAlertService,
   stopBedtimeAlarm as stopNativeBedtimeAlarm,
   stopPartnerAlertService,
   subscribeFcmPartnerNotifications,
+  syncNativeAuthTokens,
   syncNativeFcmAuthContext,
+  updateNativeSyncMetadata,
 } from '@modules/screen-time';
 import { NotificationItem, PartnerAlarmKind } from '@/domain/entities/models';
 import { OsPermissionStatus } from '@/shared/constants/telemetry';
@@ -459,6 +464,67 @@ export class NotificationPermissionAdapter {
     }
     try {
       await stopPartnerAlertService();
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async syncNativeAuth(
+    apiBaseUrl: string,
+    wsBaseUrl: string,
+    accessToken: string,
+    refreshToken: string,
+  ): Promise<void> {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+    try {
+      await syncNativeAuthTokens(apiBaseUrl, wsBaseUrl, accessToken, refreshToken);
+      await scheduleBackgroundSync();
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async getNativeTokens(): Promise<{ accessToken: string | null; refreshToken: string | null }> {
+    if (Platform.OS !== 'android') {
+      return { accessToken: null, refreshToken: null };
+    }
+    try {
+      return await getAlertServiceTokens();
+    } catch {
+      return { accessToken: null, refreshToken: null };
+    }
+  }
+
+  async syncBackgroundMetadata(input: {
+    apiBaseUrl?: string | null;
+    wsBaseUrl?: string | null;
+    deviceId?: string | null;
+    installationId?: string | null;
+    expectedBedtime?: string | null;
+    expectedWakeTime?: string | null;
+    timezone?: string | null;
+    locationSharingEnabled?: boolean | null;
+    screenTimeSharingEnabled?: boolean | null;
+  }): Promise<void> {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+    try {
+      await updateNativeSyncMetadata(input);
+      await scheduleBackgroundSync();
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async clearBackgroundSync(): Promise<void> {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+    try {
+      await clearNativeBackgroundContext();
     } catch {
       // Non-fatal
     }

@@ -1,6 +1,11 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
-import { getAlertServiceTokens, startPartnerAlertService } from '@modules/screen-time';
+import {
+  clearNativeBackgroundContext,
+  getAlertServiceTokens,
+  refreshNativeAuthTokens,
+  syncNativeAuthTokens,
+} from '@modules/screen-time';
 import { getAppEnvironment } from '@/shared/config/env';
 import { AppError, AppErrorCode } from '@/shared/errors/AppError';
 import { SecureTokenStorage } from '@/infrastructure/native/SecureTokenStorage';
@@ -19,6 +24,14 @@ interface ProblemDetailPayload {
   title?: string;
   errorCode?: string;
   fieldErrors?: Record<string, string>;
+}
+
+function extractBearerToken(headerValue: unknown): string | null {
+  if (typeof headerValue !== 'string') {
+    return null;
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(headerValue.trim());
+  return match?.[1]?.trim() || null;
 }
 
 export class HttpClient {
@@ -48,8 +61,8 @@ export class HttpClient {
     this.onSessionExpired = handler;
   }
 
-  refreshAccessToken(): Promise<string | null> {
-    return this.refreshAccessTokenSingleFlight();
+  refreshAccessToken(failedAccessToken?: string | null): Promise<string | null> {
+    return this.refreshAccessTokenSingleFlight(failedAccessToken ?? null);
   }
 
   private setupInterceptors(): void {
@@ -75,7 +88,8 @@ export class HttpClient {
           !originalConfig.url?.includes('/api/v1/auth/')
         ) {
           originalConfig._retry = true;
-          const nextAccessToken = await this.refreshAccessTokenSingleFlight();
+          const failedAccessToken = extractBearerToken(originalConfig.headers?.Authorization);
+          const nextAccessToken = await this.refreshAccessTokenSingleFlight(failedAccessToken);
           if (nextAccessToken) {
             originalConfig.headers.Authorization = `Bearer ${nextAccessToken}`;
             return this.axiosInstance(originalConfig);
@@ -87,38 +101,83 @@ export class HttpClient {
     );
   }
 
-  private async refreshAccessTokenSingleFlight(): Promise<string | null> {
+  private async expireSession(): Promise<void> {
+    await this.tokenStorage.clearTokens();
+    if (Platform?.OS === 'android') {
+      await clearNativeBackgroundContext().catch(() => {});
+    }
+    if (this.onSessionExpired) {
+      await this.onSessionExpired();
+    }
+  }
+
+  private async refreshAccessTokenSingleFlight(failedAccessToken: string | null): Promise<string | null> {
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
 
     this.refreshPromise = (async () => {
       try {
-        const refreshToken = await this.tokenStorage.getRefreshToken();
+        const [storedAccessToken, storedRefreshToken] = await Promise.all([
+          this.tokenStorage.getAccessToken(),
+          this.tokenStorage.getRefreshToken(),
+        ]);
         const env = getAppEnvironment();
 
-        // Check if background PartnerAlertForegroundService already rotated tokens ahead of JS storage
+        // Check if native background sync/service already rotated tokens ahead of JS SecureStore
         if (Platform?.OS === 'android') {
           const nativeTokens = await getAlertServiceTokens().catch(() => null);
+          const nativeAccess = nativeTokens?.accessToken?.trim() || null;
+          const nativeRefresh = nativeTokens?.refreshToken?.trim() || null;
+
           if (
-            nativeTokens?.accessToken &&
-            nativeTokens.refreshToken &&
-            nativeTokens.refreshToken !== refreshToken
+            nativeAccess &&
+            nativeRefresh &&
+            (nativeRefresh !== storedRefreshToken ||
+              (failedAccessToken !== null && nativeAccess !== failedAccessToken))
           ) {
             await this.tokenStorage.saveTokens({
-              accessToken: nativeTokens.accessToken,
-              refreshToken: nativeTokens.refreshToken,
+              accessToken: nativeAccess,
+              refreshToken: nativeRefresh,
             });
-            return nativeTokens.accessToken;
+            return nativeAccess;
+          }
+
+          // Use single locked native refresh to prevent JS/Kotlin refresh-token reuse races
+          const nativeOutcome = await refreshNativeAuthTokens(
+            failedAccessToken ?? storedAccessToken,
+            storedRefreshToken,
+            env.apiBaseUrl,
+          ).catch(() => null);
+
+          if (nativeOutcome) {
+            if (
+              nativeOutcome.status === 'SUCCESS' &&
+              nativeOutcome.accessToken &&
+              nativeOutcome.refreshToken
+            ) {
+              await this.tokenStorage.saveTokens({
+                accessToken: nativeOutcome.accessToken,
+                refreshToken: nativeOutcome.refreshToken,
+              });
+              return nativeOutcome.accessToken;
+            }
+            if (nativeOutcome.status === 'AUTH_REJECTED') {
+              await this.expireSession();
+              return null;
+            }
+            // TRANSIENT_ERROR: keep tokens intact and let future requests retry
+            return null;
           }
         }
 
-        if (!refreshToken) {
+        if (!storedRefreshToken) {
           return null;
         }
+
         const { data } = await axios.post<RefreshResponse>(
           `${env.apiBaseUrl}/api/v1/auth/refresh`,
-          { refreshToken },
+          { refreshToken: storedRefreshToken },
           { timeout: 10_000 },
         );
         await this.tokenStorage.saveTokens({
@@ -126,7 +185,7 @@ export class HttpClient {
           refreshToken: data.refreshToken,
         });
         if (Platform?.OS === 'android') {
-          startPartnerAlertService(
+          syncNativeAuthTokens(
             env.apiBaseUrl,
             env.wsBaseUrl,
             data.accessToken,
@@ -134,10 +193,12 @@ export class HttpClient {
           ).catch(() => {});
         }
         return data.accessToken;
-      } catch {
-        await this.tokenStorage.clearTokens();
-        if (this.onSessionExpired) {
-          await this.onSessionExpired();
+      } catch (err) {
+        const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+        // ONLY clear session when the server explicitly rejects the refresh token (401/403).
+        // Never log users out due to transient network errors, timeouts, or 5xx responses.
+        if (status === 401 || status === 403) {
+          await this.expireSession();
         }
         return null;
       } finally {

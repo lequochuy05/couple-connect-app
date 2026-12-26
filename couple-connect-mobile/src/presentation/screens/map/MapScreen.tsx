@@ -24,6 +24,7 @@ import {
   useLocationHistoryQuery,
   useLocationMutations,
   usePartnerRealtimeLocation,
+  useRequestPartnerSyncMutation,
 } from '@/presentation/hooks/useCoupleConnect';
 import { useResponsiveLayout } from '@/presentation/hooks/useResponsiveLayout';
 import { useQueryClient } from '@tanstack/react-query';
@@ -76,6 +77,7 @@ export function MapScreen() {
   const geofencesQuery = useGeofencesQuery();
   const osPermsQuery = useLocalOsPermissionsQuery();
   const { captureAndSync, createGeofence, deleteGeofence } = useLocationMutations();
+  const requestPartnerSync = useRequestPartnerSyncMutation();
   const { liveSelfLocation, isTracking } = useLiveLocationTracking(true);
   const { isRealtimeConnected } = usePartnerRealtimeLocation(true);
 
@@ -118,6 +120,7 @@ export function MapScreen() {
     setStatusMsg(null);
     try {
       const ack = await captureAndSync.mutateAsync();
+      requestPartnerSync.mutate(undefined, { onError: () => {} });
       setStatusMsg(`Đã đồng bộ ${ack.acceptedCount} tọa độ mới lên máy chủ.`);
     } catch (err) {
       setStatusMsg(toUserMessage(err));

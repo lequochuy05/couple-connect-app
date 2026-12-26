@@ -13,6 +13,9 @@ jest.mock('expo-notifications', () => ({
 }));
 jest.mock('expo-constants', () => ({ default: {} }));
 jest.mock('react-native', () => ({ Platform: { Version: 34 } }));
+jest.mock('@modules/screen-time', () => ({
+  triggerBackgroundSyncNow: jest.fn(async () => true),
+}));
 
 import { LocationRepositoryImpl } from '@/data/repositories/RepositoriesImpl';
 import { CoupleConnectApiClient } from '@/infrastructure/api/CoupleConnectApiClient';
