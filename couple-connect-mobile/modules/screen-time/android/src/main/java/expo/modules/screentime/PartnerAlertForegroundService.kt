@@ -562,14 +562,15 @@ class PartnerAlertForegroundService : Service() {
       "LOVE_PING" -> {
         val safeTitle = title.ifBlank { "Nhắn iu từ người thương 💕" }
         val safeBody = body.ifBlank { "Nhớ cục kít" }
+        val soundKey = BedtimeAlarmHelper.resolveLovePingSoundKey(safeBody)
         BedtimeAlarmHelper.triggerBackgroundOrLockscreenAlarm(
           context = applicationContext,
           notificationId = id.ifBlank { null },
           type = type,
           title = safeTitle,
           body = safeBody,
-          durationMs = 20_000L,
-          soundKey = BedtimeAlarmHelper.resolveLovePingSoundKey(safeBody)
+          durationMs = BedtimeAlarmHelper.resolveLovePingDurationMs(soundKey),
+          soundKey = soundKey
         )
       }
 

@@ -59,7 +59,14 @@ object BedtimeAlarmHelper {
     "ping_moaz_huy",
     "ping_hun_cai_nho",
     "ping_nho_cuc_kit",
-    "ping_nho_hon_thuong"
+    "ping_nho_hon_thuong",
+    "ping_do_iu_oi",
+    "ping_e_ngu_ngon",
+    "ping_love_kit_thui",
+    "ping_love_cuc_dang",
+    "ping_sao_sang",
+    "ping_tung_tin",
+    "ping_xuan_den"
   )
 
   private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
@@ -69,9 +76,14 @@ object BedtimeAlarmHelper {
   private var activeVibrator: Vibrator? = null
   private var autoStopRunnable: Runnable? = null
 
+  fun resolveLovePingDurationMs(soundKey: String): Long =
+    if (soundKey == "ping_xuan_den") 28_000L else 20_000L
+
   fun resolveLovePingSoundKey(body: String?): String {
     val normalized = body?.trim()?.lowercase() ?: ""
     return when {
+      normalized.contains("love cục dàng") -> "ping_love_cuc_dang"
+      normalized.contains("love kít thúi") -> "ping_love_kit_thui"
       normalized.contains("cho cắn cái") -> "ping_cho_can_cai"
       normalized.contains("cục dàng") -> "ping_cuc_dang"
       normalized.contains("cục kít thúi") -> "ping_cuc_kit_thui"
@@ -82,6 +94,11 @@ object BedtimeAlarmHelper {
       normalized.contains("hun cái") -> "ping_hun_cai_nho"
       normalized.contains("nhớ cục kít") -> "ping_nho_cuc_kit"
       normalized.contains("nhớ hòn thựn") || normalized.contains("hòn thương") -> "ping_nho_hon_thuong"
+      normalized.contains("dợ ơi") -> "ping_do_iu_oi"
+      normalized.contains("ngủ ngon") -> "ping_e_ngu_ngon"
+      normalized.contains("sao sáng") -> "ping_sao_sang"
+      normalized.contains("tùng tìn") -> "ping_tung_tin"
+      normalized.contains("xuân đã đến") -> "ping_xuan_den"
       else -> "ping_nho_cuc_kit"
     }
   }

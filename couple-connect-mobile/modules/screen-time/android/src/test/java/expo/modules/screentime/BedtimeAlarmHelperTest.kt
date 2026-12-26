@@ -93,4 +93,36 @@ class BedtimeAlarmHelperTest {
       )
     )
   }
+
+  @Test
+  fun resolvesAllLovePingVoicesAndDurationsWithoutCollisions() {
+    val cases = mapOf(
+      "Cho cắn cái nhó" to "ping_cho_can_cai",
+      "Cho cắn cái" to "ping_cho_can_cai",
+      "Cục Dàng ơi" to "ping_cuc_dang",
+      "Cục kít thúi ơi" to "ping_cuc_kit_thui",
+      "Đang làm gì đó" to "ping_dang_lam_gi",
+      "Em Thương Anh" to "ping_e_thuong_a",
+      "Moaz (Congchuaa)" to "ping_moaz_ly",
+      "Moazz (nô tài)" to "ping_moaz_huy",
+      "Moaz (Nô Tài)" to "ping_moaz_huy",
+      "Hun cái nhóooo" to "ping_hun_cai_nho",
+      "Nhớ cục kít" to "ping_nho_cuc_kit",
+      "Nhớ hòn thựn" to "ping_nho_hon_thuong",
+      "Dợ ơi" to "ping_do_iu_oi",
+      "E ngủ ngon nhó" to "ping_e_ngu_ngon",
+      "Love kít thúi" to "ping_love_kit_thui",
+      "Love cục dàng" to "ping_love_cuc_dang",
+      "Sao sáng" to "ping_sao_sang",
+      "Tùng tìnn" to "ping_tung_tin",
+      "Xuân đã đến bên emmm" to "ping_xuan_den",
+      "unknown" to "ping_nho_cuc_kit"
+    )
+    for ((label, expectedKey) in cases) {
+      assertEquals("Failed for label: $label", expectedKey, BedtimeAlarmHelper.resolveLovePingSoundKey(label))
+    }
+
+    assertEquals(28_000L, BedtimeAlarmHelper.resolveLovePingDurationMs("ping_xuan_den"))
+    assertEquals(20_000L, BedtimeAlarmHelper.resolveLovePingDurationMs("ping_do_iu_oi"))
+  }
 }

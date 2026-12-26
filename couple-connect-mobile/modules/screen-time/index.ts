@@ -12,7 +12,14 @@ export type AlarmSoundKey =
   | 'ping_moaz_huy'
   | 'ping_hun_cai_nho'
   | 'ping_nho_cuc_kit'
-  | 'ping_nho_hon_thuong';
+  | 'ping_nho_hon_thuong'
+  | 'ping_do_iu_oi'
+  | 'ping_e_ngu_ngon'
+  | 'ping_love_kit_thui'
+  | 'ping_love_cuc_dang'
+  | 'ping_sao_sang'
+  | 'ping_tung_tin'
+  | 'ping_xuan_den';
 
 export type GameSoundEffect =
   | 'caro_aim'

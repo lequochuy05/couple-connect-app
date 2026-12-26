@@ -58,7 +58,7 @@ function resolveAlarmSpec(
       channelName: 'Nhắn iu 1 chạm (Voice & Rung)',
       soundFile: `${key}.m4a`,
       soundKey: key,
-      defaultDurationMs: 20_000,
+      defaultDurationMs: key === 'ping_xuan_den' ? 28_000 : 20_000,
     };
   }
   return {
